@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { Batch } from './kit.js';
 
-/** Roof shells, snow, eaves, gables, trusses, vents and ceilings: everything that lifts off with the roof. */
-export function buildRoofs(model, M, { ceilings = true, vents = true } = {}) {
+/** Height of a roof's underside as a function of plan position. */
+export function roofUnderside(r) {
+  const ridge = r.eaveZ[0] + r.pitch * (r.ridgeY - r.y[0]);
+  const nPitch = (ridge - r.eaveZ[1]) / (r.y[1] - r.ridgeY);
+  return (x, y) => (y <= r.ridgeY ? ridge - r.pitch * (r.ridgeY - y) : ridge - nPitch * (y - r.ridgeY));
+}
+
+/** Roof shells, snow, eaves, gables, trusses, and vents: everything that lifts off with the roof except ceilings (see ceilings.js). */
+export function buildRoofs(model, M, { vents = true } = {}) {
   const group = new THREE.Group();
   group.name = 'roof';
   const B = new Batch();
@@ -18,8 +25,7 @@ export function buildRoofs(model, M, { ceilings = true, vents = true } = {}) {
     const [y0, y1] = r.y;
     const o = r.overhang;
     const ridge = r.eaveZ[0] + r.pitch * (r.ridgeY - y0);
-    const nPitch = (ridge - r.eaveZ[1]) / (y1 - r.ridgeY);
-    const under = (x, y) => (y <= r.ridgeY ? ridge - r.pitch * (r.ridgeY - y) : ridge - nPitch * (y - r.ridgeY));
+    const under = roofUnderside(r);
     const X0 = x0 - o.w;
     const X1 = x1 + o.e;
     const ya = y0 - o.s;
@@ -110,12 +116,6 @@ export function buildRoofs(model, M, { ceilings = true, vents = true } = {}) {
     B.box(M.get('iron'), v.pos[0] - q, v.pos[0] + q, v.pos[1] - q, v.pos[1] + q, z, z + v.h + 0.4);
   }
 
-  if (ceilings) for (const f of model.floors) {
-    if (!f.ceiling) continue;
-    const [a, b, c, d] = f.rect;
-    const z = f.z + model.ceilingHeight;
-    B.quad(M.get('ceiling'), [a, d, z], [c, d, z], [c, b, z], [a, b, z]);
-  }
   group.add(B.build('roof-shell'));
   const snow = S.build('roof-snow');
   group.add(snow);

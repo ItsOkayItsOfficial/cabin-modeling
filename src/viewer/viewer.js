@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FT, toV3, cameraYawFromFacing } from './units.js';
 import { Materials } from './materials.js';
-import { applyVariants, buildModel, roomAt } from './model.js';
+import { applyVariants, buildModel, indoors } from './model.js';
+import { resolveOptions } from './options.js';
 import { makeSky } from './sky.js';
 import { OcclusionRenderer } from './occlusion.js';
 
@@ -34,6 +35,8 @@ export class CabinViewer {
     this.baseModel = baseModel;
     this.variantDefs = variantDefs;
     this.activeVariants = [];
+    this.wanted = [];
+    this.highlight = false;
     this.listeners = new Set();
     this.mode = 'orbit';
     this.roofOn = true;
@@ -91,6 +94,7 @@ export class CabinViewer {
     this.occlusion = new OcclusionRenderer(r);
 
     this.content = null;
+    this.reasons = resolveOptions(variantDefs, []).reasons;
     this.rebuild();
     this.bindInput();
     this.resize();
@@ -114,13 +118,14 @@ export class CabinViewer {
   }
 
   rebuild() {
-    if (this.content) {
-      this.scene.remove(this.content.root);
-      this.content.dispose();
-    }
+    const old = this.content;
     const defs = this.variantDefs.filter((v) => this.activeVariants.includes(v.id));
     this.merged = applyVariants(this.baseModel, defs);
-    this.content = buildModel(this.merged, this.mats);
+    this.content = buildModel(this.merged, this.mats, { highlight: this.highlight, reuse: old });
+    if (old) {
+      this.scene.remove(old.root);
+      old.dispose();
+    }
     this.scene.add(this.content.root);
     this.sun.target.position.copy(toV3(30, 10, 0));
     this.sun.position.copy(this.sunDir).multiplyScalar(95).add(this.sun.target.position);
@@ -137,8 +142,22 @@ export class CabinViewer {
     this.emit('rebuilt', this.merged);
   }
 
+  /** Requests a set of remodel options by id. Clashing ones are resolved (see options.js); `[]` is the as-built house. */
   setVariants(ids) {
-    this.activeVariants = ids;
+    const { wanted, active, reasons } = resolveOptions(this.variantDefs, ids);
+    const same = active.join() === this.activeVariants.join();
+    Object.assign(this, { wanted, activeVariants: active, reasons });
+    if (same) return this.emit('rebuilt', this.merged);
+    this.rebuild();
+    if (this.mode === 'walk') {
+      this.collide(this.walk);
+      this.applyWalkCamera();
+    }
+  }
+
+  /** Tints parts that options have added. */
+  setHighlight(on) {
+    this.highlight = on;
     this.rebuild();
   }
 
@@ -158,8 +177,7 @@ export class CabinViewer {
     const c = this.camera.position;
     const x = c.x / FT;
     const y = -c.z / FT;
-    const [a, b, d, e] = this.merged.floors[0].rect;
-    const away = Math.hypot(Math.max(a - x, 0, x - d), Math.max(b - y, 0, y - e));
+    const away = Math.min(...this.merged.floors.filter((f) => f.ceiling).map(({ rect: [a, b, d, e] }) => Math.hypot(Math.max(a - x, 0, x - d), Math.max(b - y, 0, y - e))));
     const hide = this.roofOn && !this.roofAnim && away > 38;
     if (hide === this.interiorHidden) return;
     this.interiorHidden = hide;
@@ -298,7 +316,7 @@ export class CabinViewer {
 
   /** Indoors the sky contributes only through windows, so ambient light is turned down and lamps take over. */
   updateMood() {
-    const inside = this.mode === 'walk' && this.roofOn && !!roomAt(this.merged, this.walk.x, this.walk.y);
+    const inside = this.mode === 'walk' && this.roofOn && indoors(this.merged, this.walk.x, this.walk.y);
     this.mood = { env: inside ? 0.62 : 0.92, exposure: inside ? 1.06 : 0.98 };
     // From outside in daylight the panes read as dark reflections; from inside they are clear.
     const g = this.mats.get('glass');
@@ -629,6 +647,7 @@ export class CabinViewer {
       roofOn: this.roofOn,
       layers: { ...this.layers },
       variants: [...this.activeVariants],
+      requested: [...this.wanted],
       camera: this.camera.position.toArray().map((n) => +(n / FT).toFixed(1)),
       walk: { ...this.walk }
     };

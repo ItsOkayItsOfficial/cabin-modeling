@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { FT, toV3, yawFromFacing } from './units.js';
-import { Batch, mergeStatic } from './kit.js';
+import { Batch, cyl, mergeStatic } from './kit.js';
 import { buildWalls } from './walls.js';
 import { buildRoofs } from './roof.js';
+import { buildCeilings } from './ceilings.js';
 import { BUILDERS } from './furniture.js';
 import { VEHICLES } from './vehicles.js';
 import { buildSite, buildChimney } from './site.js';
@@ -15,39 +16,69 @@ const FOOTPRINT = {
   propaneTank: [2.4, 2.4], stump: [2, 2], snowyCedar: [0.8, 0.8], bareTree: [0.8, 0.8], post: [0.4, 0.4], cartBin: [2, 2.4], gasGrill: [4.4, 2],
   umbrella: [3.2, 3.2], patioChair: [2, 1.9], patioHeater: [1.4, 1.4], planter: [1.8, 1.8], officeChair: [1.6, 1.6]
 };
-const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign']);
+const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign', 'closetRod', 'entrySoffit']);
 
-const PARTS = ['walls', 'rooms', 'floors', 'roofs', 'items'];
+const PARTS = ['walls', 'rooms', 'floors', 'roofs', 'items', 'decks'];
+
+/** Splits a wall around removed stretches. Openings that touch a removed stretch go with it. */
+function cutWall(wall, cuts) {
+  let runs = [wall.span];
+  for (const [p, q] of cuts) runs = runs.flatMap(([a, b]) => (q <= a || p >= b ? [[a, b]] : [[a, p], [q, b]].filter(([c, d]) => d - c > 0.05)));
+  return runs.map((span, i) => ({
+    ...wall, id: i ? `${wall.id}~${i + 1}` : wall.id, span, cutEnds: [span[0] !== wall.span[0], span[1] !== wall.span[1]],
+    openings: (wall.openings ?? []).filter((o) => o.span[0] >= span[0] && o.span[1] <= span[1])
+  }));
+}
 
 /** Merges variant overlays onto a baseline (see docs/MODEL_FORMAT.md). The baseline object is never mutated. */
 export function applyVariants(base, variants = []) {
   const m = structuredClone(base);
   m.variants = variants.map(({ id, name }) => ({ id, name }));
+  m.decks = [];
+  // Options combine freely, so one may patch a part that another has taken away. Only ids that never existed are errors.
+  const known = Object.fromEntries(PARTS.map((k) => [k, new Set((base[k] ?? []).map((e) => e.id))]));
+  const gone = Object.fromEntries(PARTS.map((k) => [k, new Set(variants.flatMap((v) => v.remove?.[k] ?? []))]));
   for (const v of variants) {
     for (const key of PARTS) {
-      const gone = new Set(v.remove?.[key] ?? []);
-      if (gone.size) m[key] = m[key].filter((e) => !gone.has(e.id));
-      for (const [id, change] of Object.entries(v.patch?.[key] ?? {})) {
-        const target = m[key].find((e) => e.id === id);
-        if (!target) throw new Error(`Variant "${v.id}" patches unknown ${key} "${id}"`);
-        const { openings, ...rest } = change;
-        Object.assign(target, rest);
-        for (const [oid, oc] of Object.entries(openings ?? {})) {
-          const i = target.openings.findIndex((o) => o.id === oid);
-          if (oc === null) target.openings.splice(i, 1);
-          else if (i >= 0) Object.assign(target.openings[i], oc);
-          else target.openings.push({ id: oid, ...oc });
-        }
-      }
-      m[key].push(...structuredClone(v.add?.[key] ?? []).map((e) => ({ ...e, variant: v.id })));
+      const added = structuredClone(v.add?.[key] ?? []).map((e) => ({ ...e, variant: v.id }));
+      m[key].push(...added);
+      for (const e of added) known[key].add(e.id);
     }
+    m.views.push(...structuredClone(v.add?.views ?? []));
+    m.spots.push(...structuredClone(v.add?.spots ?? []));
+    const fencesOut = new Set(v.remove?.fences ?? []);
+    m.site.fences = [...m.site.fences.filter((f) => !fencesOut.has(f.id)), ...structuredClone(v.add?.fences ?? [])];
   }
+  for (const v of variants) for (const key of PARTS) {
+    for (const [id, change] of Object.entries(v.patch?.[key] ?? {})) {
+      const target = m[key].find((e) => e.id === id);
+      if (!target) throw new Error(`Variant "${v.id}" patches unknown ${key} "${id}"`);
+      const { openings, ...rest } = structuredClone(change);
+      Object.assign(target, rest);
+      for (const [oid, oc] of Object.entries(openings ?? {})) {
+        const i = target.openings.findIndex((o) => o.id === oid);
+        if (oc === null) { if (i >= 0) target.openings.splice(i, 1); }
+        else if (i >= 0) Object.assign(target.openings[i], oc);
+        else target.openings.push({ id: oid, ...oc });
+      }
+    }
+    for (const id of v.remove?.[key] ?? []) if (!known[key].has(id)) throw new Error(`Variant "${v.id}" removes unknown ${key} "${id}"`);
+  }
+  for (const key of PARTS) if (gone[key].size) m[key] = m[key].filter((e) => !gone[key].has(e.id));
+  const cuts = new Map();
+  for (const v of variants) for (const [id, spans] of Object.entries(v.cut ?? {})) {
+    if (!known.walls.has(id)) throw new Error(`Variant "${v.id}" cuts unknown walls "${id}"`);
+    cuts.set(id, [...(cuts.get(id) ?? []), ...spans]);
+  }
+  if (cuts.size) m.walls = m.walls.flatMap((w) => (cuts.has(w.id) ? cutWall(w, cuts.get(w.id)) : [w]));
   return m;
 }
 
 const rectsOf = (r) => [r.rect, ...(r.rects ?? [])];
 const inRect = ([a, b, c, d], x, y) => x >= a && x <= c && y >= b && y <= d;
 export const roomAt = (model, x, y) => model.rooms.find((r) => rectsOf(r).some((q) => inRect(q, x, y)));
+/** True under a roof, including doorways and closets that belong to no named room. */
+export const indoors = (model, x, y) => !!roomAt(model, x, y) || model.floors.some((f) => f.ceiling && inRect(f.rect, x, y));
 
 function standingHeight(model, ground) {
   const { deck } = model.site;
@@ -59,6 +90,14 @@ function standingHeight(model, ground) {
       // Thresholds between rooms count as house floor.
       const f = model.floors.find((q) => inRect(q.rect, x, y));
       if (f) z = f.z;
+    }
+    for (const d of z == null ? model.decks : []) {
+      if (inRect(d.rect, x, y)) z = d.z;
+      else if (d.steps && inRect(d.steps, x, y)) {
+        const [, b, , e] = d.steps;
+        const t = d.stepsTo === 'n' ? (y - b) / (e - b) : (e - y) / (e - b);
+        z = d.z * (1 - t) - 0.3 * t;
+      }
     }
     if (z == null && deck.parts.some((p) => inRect(p, x, y))) z = deck.z;
     if (z == null && inRect(deck.stairs.rect, x, y)) z = deck.z * (1 - (y - deck.stairs.rect[1]) / (deck.stairs.rect[3] - deck.stairs.rect[1]));
@@ -87,7 +126,7 @@ function tint(group, M) {
 }
 
 /** Builds every mesh for a (possibly variant-merged) model. Geometry is authored in feet; `root` scales it to metres. */
-export function buildModel(model, M) {
+export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
   const root = new THREE.Group();
   root.name = 'cabin-model';
   root.scale.setScalar(FT);
@@ -95,7 +134,9 @@ export function buildModel(model, M) {
   roofGroup.name = 'roof-lift';
   root.add(roofGroup);
 
-  const site = buildSite(model, M);
+  // Terrain and forest take most of the build time, so they are kept while an option leaves the grounds alone.
+  const siteKey = JSON.stringify([model.site, model.roofs.map((r) => [r.x, r.y]), model.decks, model.floors.filter((f) => f.variant).map((f) => f.rect)]);
+  const site = reuse?.siteKey === siteKey ? reuse.site : buildSite(model, M);
   root.add(site.group);
   const standZ = standingHeight(model, site.ground);
   const colliders = [...site.colliders];
@@ -105,12 +146,21 @@ export function buildModel(model, M) {
   const lights = [];
   const rooms = new Map(model.rooms.map((r) => [r.id, r]));
 
-  const place = (item, parentHouse, parentRoof) => {
+  const ceilings = buildCeilings(model, M);
+  roofGroup.add(ceilings.group);
+
+  const place = (raw, parentHouse, parentRoof) => {
+    const item = ceilings.fit(raw);
     const build = REGISTRY[item.type];
     if (!build) throw new Error(`Unknown item type "${item.type}" (${item.id})`);
     const g = new THREE.Group();
     g.name = item.id;
     build(g, item, M);
+    if (item.rod > 0.05) {
+      const m = M.get(item.body === 'nickel' ? 'nickel' : 'iron');
+      cyl(g, m, 0.05, 0.05, item.rod, 0, 0, 0, { seg: 10 });
+      cyl(g, m, 0.12, 0.24, 0.16, 0, item.rod - 0.2, 0);
+    }
     const snowBits = [];
     g.traverse((o) => { if (o.userData.snow) snowBits.push(o); });
     let snowGroup = null;
@@ -123,8 +173,8 @@ export function buildModel(model, M) {
     if (snowGroup) g.add(snowGroup);
     const [x, y] = item.pos;
     const room = rooms.get(item.room);
-    const floor = room ? (room.floorZ ?? model.floorZ) : item.on === 'deck' ? model.site.deck.z : item.z != null ? model.floorZ : site.ground.driveD(x, y) < 0.5 ? model.site.driveway.z : Math.max(-0.45, site.ground.height(x, y));
-    const z = item.ceiling ? floor + model.ceilingHeight : floor + (item.z ?? 0);
+    const floor = item.floorZ ?? (room ? (room.floorZ ?? model.floorZ) : item.on === 'deck' ? model.site.deck.z : item.z != null ? model.floorZ : site.ground.driveD(x, y) < 0.5 ? model.site.driveway.z : Math.max(-0.45, site.ground.height(x, y)));
+    const z = item.ceiling ? floor + model.ceilingHeight - (item.drop ?? 0) : floor + (item.z ?? 0);
     g.position.set(x, z, -y);
     g.rotation.y = yawFromFacing(item.facing ?? 180);
     (item.ceiling ? parentRoof : parentHouse).add(g);
@@ -136,10 +186,10 @@ export function buildModel(model, M) {
     }
   };
 
+  const own = (k, id) => model[k].filter((e) => (e.variant ?? 'base') === id);
   const ids = ['base', ...new Set(PARTS.flatMap((k) => model[k].map((e) => e.variant).filter(Boolean)))];
   for (const id of ids) {
-    const own = (k) => model[k].filter((e) => (e.variant ?? 'base') === id);
-    const sub = { ...model, ...Object.fromEntries(PARTS.map((k) => [k, own(k)])) };
+    const sub = { ...model, ...Object.fromEntries(PARTS.map((k) => [k, own(k, id)])) };
     const house = new THREE.Group();
     const upper = new THREE.Group();
     const w = buildWalls(sub, M);
@@ -152,7 +202,7 @@ export function buildModel(model, M) {
     upper.add(r.group);
     roofSnow.push(r.snow);
     for (const item of sub.items) place(item, house, upper);
-    if (id !== 'base') { tint(house, M); tint(upper, M); }
+    if (highlight && id !== 'base') { tint(house, M); tint(upper, M); }
     root.add(house);
     roofGroup.add(upper);
   }
@@ -164,7 +214,7 @@ export function buildModel(model, M) {
   }));
 
   return {
-    root, roofGroup, registry, colliders, obbs, labels, lights, standZ,
+    root, roofGroup, site, siteKey, registry, colliders, obbs, labels, lights, standZ,
     circles: site.circles,
     trees: site.trees,
     setSnow(on) {
@@ -172,6 +222,7 @@ export function buildModel(model, M) {
       for (const s of roofSnow) s.visible = on;
       for (const r of registry) if (r.snow) r.snow.visible = on;
     },
+    /** Frees everything still attached. Grounds taken over by the next build have already moved to its root. */
     dispose() {
       root.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); });
     }

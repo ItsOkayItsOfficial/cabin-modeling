@@ -1,11 +1,13 @@
 import './styles.css';
 import baseline from '../model/baseline.json';
 import { CabinViewer } from './viewer/viewer.js';
+import { ceilingOptions } from './viewer/options.js';
 import { mountUI } from './ui.js';
 
-// Every JSON file in model/variants/ becomes an optional overlay on top of the baseline.
+// Each JSON file in model/variants/ holds one remodel option or a list of them, all overlays on the baseline.
 const variantModules = import.meta.glob('../model/variants/*.json', { eager: true, import: 'default' });
-const variants = Object.values(variantModules);
+const authored = Object.values(variantModules).flat();
+const variants = [...ceilingOptions(baseline, authored), ...authored];
 
 const canvas = document.getElementById('view');
 try {

@@ -716,6 +716,49 @@ export const BUILDERS = {
     box(g, M.get('fabric:#6f6f6d'), 1.5, 1.7, 0.14, 0.7, 4.3, d / 2 + 0.02, { r: 0.06 });
     tube(g, M.get('chrome'), [[-w / 2 + 0.1, 6.3, 0], [-w / 2 + 0.6, 6.4, 0], [-w / 2 + 0.75, 6.2, 0]], 0.04);
   },
+  /** Walk-in tiled shower open at the front. `window` = [x, width, sill, head] leaves a gap in the back tiling. */
+  tileShower(g, i, M) {
+    const [w, d] = i.size;
+    const t = M.get('showerTile');
+    const chrome = M.get('chrome');
+    const top = 7.4;
+    box(g, M.get('floorTile'), w, 0.12, d, 0, 0, 0);
+    box(g, M.c('#dcdad3', 0.4), w, 0.38, 0.35, 0, 0, d / 2 - 0.17);
+    for (const s of [-1, 1]) box(g, t, 0.05, top, d, s * (w / 2 - 0.025), 0, 0);
+    const back = (x0, x1, y0, y1) => box(g, t, x1 - x0, y1 - y0, 0.05, (x0 + x1) / 2, y0, -d / 2 + 0.025);
+    if (i.window) {
+      const [c, ww, sill, head] = i.window;
+      back(-w / 2, c - ww / 2, 0, top); back(c + ww / 2, w / 2, 0, top);
+      back(c - ww / 2, c + ww / 2, 0, sill); back(c - ww / 2, c + ww / 2, head, top);
+    } else back(-w / 2, w / 2, 0, top);
+    const gw = w * 0.55;
+    box(g, M.get('glass'), gw, 6.2, 0.04, -w / 2 + gw / 2, 0.38, d / 2 - 0.17);
+    box(g, chrome, 0.06, 6.2, 0.08, -w / 2 + gw, 0.38, d / 2 - 0.17);
+    box(g, chrome, gw, 0.06, 0.08, -w / 2 + gw / 2, 6.55, d / 2 - 0.17);
+    tube(g, chrome, [[-w / 2 + 0.05, 6.5, -0.2], [-w / 2 + 0.7, 6.65, -0.2], [-w / 2 + 0.95, 6.4, -0.2]], 0.045);
+    cyl(g, chrome, 0.32, 0.12, 0.12, -w / 2 + 0.95, 6.25, -0.2);
+    cyl(g, chrome, 0.2, 0.2, 0.08, -w / 2 + 0.09, 3.7, -0.2, { rz: PI / 2 });
+  },
+  /** Shelf over a hanging rail with clothes. Backs onto a wall. */
+  closetRod(g, i, M) {
+    const [w, d] = i.size;
+    const r = mulberry32(Math.round(w * 10));
+    box(g, M.c('doorWhite', 0.6), w, 0.08, d, 0, 5.8, 0);
+    tube(g, M.get('steel'), [[-w / 2, 5.4, 0], [w / 2, 5.4, 0]], 0.05);
+    const cloth = ['#3d4a5c', '#8c8478', '#6b2f36', '#d6d1c6', '#4f5b46', '#2b2c30', '#a58d6d'];
+    for (let x = -w / 2 + 0.3; x < w / 2 - 0.3; x += 0.2 + r() * 0.12) {
+      if (r() < 0.22) continue;
+      const h = 2.3 + r() * 1.7;
+      box(g, M.get(`fabric:${cloth[Math.floor(r() * 7)]}`), 0.13, h, d * 0.72, x, 5.25 - h, 0, { r: 0.05 });
+    }
+    for (let x = -w / 2 + 0.8; x < w / 2 - 0.7; x += 1.7) box(g, M.get(`fabric:${cloth[Math.floor(r() * 7)]}`), 1.1, 0.35 + r() * 0.4, d * 0.7, x, 5.88, 0, { r: 0.08 });
+  },
+  /** Flat porch ceiling with a beam along its open front (y = 0 is the underside). */
+  entrySoffit(g, i, M) {
+    const [w, d] = i.size;
+    box(g, M.get('soffit'), w, 0.08, d, 0, 0, 0);
+    box(g, M.c('trim', 0.7), w, 0.75, 0.4, 0, -0.67, d / 2 - 0.2);
+  },
   washerDryer(g, i, M) {
     const [w, d] = i.size;
     const m = M.c('#2f3035', 0.32, 0.65);
@@ -838,7 +881,7 @@ export const BUILDERS = {
   },
   stump(g, i, M) { cyl(g, M.get('bark'), 0.85, 0.78, 1.35, 0, -0.4, 0, { seg: 18 }); cyl(g, M.c('#a9814f', 0.9), 0.76, 0.76, 0.03, 0, 0.95, 0); snowCap(g, M, 1.5, 1.2, 0.1, 0.92, -0.2); },
   spikyPlant(g, i, M) { for (let k = 0; k < 22; k++) { const a = (k / 22) * PI * 2; extrude(g, M.c('#1f5a4c', 0.7), [[-0.07, 0], [0.07, 0], [0, 1.3]], 0.03, 0, 0.12, 0, { ry: a, rx: 1.2, order: 'YXZ' }); } const s = sph(g, M.get('snowTop'), 0.6, 0, 0, 0, { s: [1.3, 0.45, 1.3] }); s.userData.snow = true; },
-  post(g, i, M) { box(g, M.c('#e4e6e6', 0.6), 0.36, i.h, 0.36, 0, -0.4, 0); },
+  post(g, i, M) { box(g, M.c(i.color ?? '#e4e6e6', 0.6), 0.36, i.h, 0.36, 0, -0.4, 0); },
   birdhouse(g, i, M) { const c = M.c(i.color ?? '#a5531e', 0.8); box(g, c, 0.75, 0.75, 0.65, 0, 0, 0); extrude(g, M.c('#6b3b1c', 0.8), [[-0.6, 0], [0.6, 0], [0, 0.42]], 0.85, 0, 0.75, 0); cyl(g, M.c('#120c08'), 0.12, 0.12, 0.03, 0, 0.3, 0.33, { rx: PI / 2 }); },
   sunflower(g, i, M) { const s = i.s ?? 1; const p = M.c('#c98a12', 0.6); for (let k = 0; k < 16; k++) { const a = (k / 16) * PI * 2; extrude(g, p, [[-0.08, 0.2], [0.08, 0.2], [0.1, 0.42], [0, 0.62], [-0.1, 0.42]].map(([x, y]) => [x * s, y * s]), 0.03, 0, 0, 0.09 + (k % 2) * 0.02, { rz: a }); } cyl(g, M.c('#4a2c12', 0.8), 0.25 * s, 0.22 * s, 0.1, 0, -0.05, 0.12, { rx: PI / 2 }); tube(g, M.c('#4b4a2c', 0.8), [[0, -0.2 * s, 0.06], [0.06, -1.6, 0.06]], 0.03); },
   sign(g, i, M) { const m = M.c('#d9d6c8', 0.6); const w = 0.09; const glyphs = (t, x, y, s) => { const F = { M: [[0, 0, 0, 1], [0, 1, 0.35, 0.4], [0.35, 0.4, 0.7, 1], [0.7, 1, 0.7, 0]], E: [[0, 0, 0, 1], [0, 1, 0.5, 1], [0, 0.5, 0.4, 0.5], [0, 0, 0.5, 0]], R: [[0, 0, 0, 1], [0, 1, 0.5, 0.85], [0.5, 0.85, 0.5, 0.6], [0.5, 0.6, 0, 0.5], [0.15, 0.5, 0.55, 0]], Y: [[0, 1, 0.3, 0.5], [0.6, 1, 0.3, 0.5], [0.3, 0.5, 0.3, 0]], C: [[0.55, 1, 0, 0.75], [0, 0.75, 0, 0.25], [0, 0.25, 0.55, 0]], H: [[0, 0, 0, 1], [0.5, 0, 0.5, 1], [0, 0.5, 0.5, 0.5]], I: [[0.1, 0, 0.1, 1]], S: [[0.5, 1, 0, 0.75], [0, 0.75, 0.5, 0.3], [0.5, 0.3, 0, 0]], T: [[0, 1, 0.55, 1], [0.27, 1, 0.27, 0]], A: [[0, 0, 0.3, 1], [0.3, 1, 0.6, 0], [0.12, 0.4, 0.48, 0.4]] }; for (const ch of t) { for (const [a, b, c, d] of F[ch]) tube(g, m, [[x + a * s, y + b * s, 0.08], [x + c * s, y + d * s, 0.08]], w * s * 0.62, { seg: 5 }); x += (ch === 'I' ? 0.32 : ch === 'M' ? 0.86 : 0.7) * s; } }; glyphs('MERRY', -1.35, 0.95, 0.72); glyphs('CHRISTMAS', -1.85, 0, 0.66); },

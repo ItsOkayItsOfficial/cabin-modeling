@@ -66,6 +66,11 @@ export class Materials {
       case 'maple': return this.tinted('wood', p.maple, [2.4, 4], { roughness: 0.4 });
       case 'stud': return this.tinted('wood', '#9a6c42', [1, 4], { roughness: 0.9 });
       case 'ply': return this.tinted('wood', '#6f4c30', [4, 8], { roughness: 0.95 });
+      case 'rafter': return this.tinted('wood', '#8a5c36', [1, 5], { roughness: 0.8 });
+      case 'roofBoards': return this.tiled(TX.planks(['#b98b5a', '#a97a4a', '#c39a68', '#b0824f'], 8, { contrast: 0.3 }), [10, 4.4], { roughness: 0.8 });
+      case 'plankCeiling': return this.tiled(TX.planks(['#e4dfd2', '#dcd6c8', '#e9e5da'], 8, { contrast: 0.12 }), [10, 4], { roughness: 0.8 });
+      case 'showerTile': return this.tiled(TX.masonry(['#dfe3e0', '#d5dad7', '#e6e9e6'], '#aeb3af', 4, 8, 2, 0.06), [2.67, 2.67], { roughness: 0.2 });
+      case 'floorTile': return this.tiled(TX.masonry(['#8b8f8d', '#82878a', '#949894'], '#6f7371', 2, 2, 1, 0.12), [2, 4], { roughness: 0.4 });
       case 'studs': return S({ color: '#1f1d1b', roughness: 0.96 });
       case 'garageDrywall': return this.tinted('plaster', p.garageDrywall, [5, 5], { roughness: 0.95 });
       case 'ceiling': return this.tinted('plaster', p.ceiling, [2.4, 2.4], { roughness: 0.97, normalScale: new THREE.Vector2(0.3, 0.3) });

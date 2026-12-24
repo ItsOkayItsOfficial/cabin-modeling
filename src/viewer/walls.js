@@ -35,8 +35,10 @@ export function buildWalls(model, M) {
     const lo = ew ? w.faces.s : w.faces.w;
     const hi = ew ? w.faces.n : w.faces.e;
     const interiorIsHi = PLAIN.has(lo) && !PLAIN.has(hi);
-    const loBy = interiorIsHi ? null : w.by;
+    // `byOut` splits the outdoor face, for stretches an extension turns into indoor wall.
+    const loBy = interiorIsHi ? w.byOut : w.by;
     const hiBy = interiorIsHi ? w.by : w.byN;
+    const clad = lo === 'siding' || hi === 'siding';
     const cap = M.c('#d9d6cc');
 
     /** Box given along-run, across (offset from centreline) and height ranges. */
@@ -52,16 +54,20 @@ export function buildWalls(model, M) {
         const mid = (s[i] + s[i + 1]) / 2;
         const L = M.get(finishAt(loBy, lo, mid));
         const H = M.get(finishAt(hiBy, hi, mid));
-        const outer = lo === 'siding' || hi === 'siding' ? M.get('siding') : H;
-        const first = i === 0 ? (a0 === w.span[0] + eps ? outer : cap) : null;
-        const last = i === s.length - 2 ? (a1 === w.span[1] - eps ? outer : cap) : null;
+        const inner = interiorIsHi ? H : L;
+        const end = (cut) => (cut ? inner : clad ? M.get('siding') : H);
+        const first = i === 0 ? (a0 === w.span[0] + eps ? end(w.cutEnds?.[0]) : cap) : null;
+        const last = i === s.length - 2 ? (a1 === w.span[1] - eps ? end(w.cutEnds?.[1]) : cap) : null;
         put(ew ? { s: L, n: H, t: cap, b: cap, w: first, e: last } : { w: L, e: H, t: cap, b: cap, s: first, n: last }, s[i], s[i + 1], -half, half, h0, h1);
         if (h0 <= base && h1 > base + 1) for (const [f, sg] of [[finishAt(loBy, lo, mid), -1], [finishAt(hiBy, hi, mid), 1]]) {
           const tr = trimFor(f);
           if (f === 'studs') studs(s[i], s[i + 1], sg, h1);
           if (!tr || tr === 'trim') continue;
           const c = sg * half;
-          put(M.c(tr, 0.6), s[i], s[i + 1], Math.min(c, c + sg * 0.055), Math.max(c, c + sg * 0.055), base, base + (tr === 'greige' ? 0.42 : 0.4));
+          // Outside corners: stop short of the wall end so the skirting cannot show through the siding.
+          const p = clad && w.variant && i === 0 && a0 === w.span[0] + eps ? 0.08 : 0;
+          const q = clad && w.variant && i === s.length - 2 && a1 === w.span[1] - eps ? 0.08 : 0;
+          put(M.c(tr, 0.6), s[i] + p, s[i + 1] - q, Math.min(c, c + sg * 0.055), Math.max(c, c + sg * 0.055), base, base + (tr === 'greige' ? 0.42 : 0.4));
         }
       }
     };
@@ -138,7 +144,15 @@ export function buildWalls(model, M) {
       const g = new THREE.Group();
       const m = M.c(leaf.color ?? 'doorWhite', 0.5);
       const T = 0.14;
-      if (/greigeDoor|doorMaroon/.test(leaf.color)) {
+      if (leaf.glazed) {
+        const st = 0.36;
+        for (const x of [st / 2, W - st / 2]) box(g, m, st, H, T, x, 0, 0);
+        box(g, m, W - 2 * st, st, T, W / 2, H - st, 0);
+        box(g, m, W - 2 * st, 0.8, T, W / 2, 0, 0);
+        box(g, M.get('glass'), W - 2 * st, H - st - 0.8, 0.03, W / 2, 0.8, 0);
+        for (let k = 1; k < 5; k++) box(g, m, W - 2 * st, 0.07, T * 0.7, W / 2, 0.8 + ((H - st - 0.8) * k) / 5, 0);
+        box(g, m, 0.07, H - st - 0.8, T * 0.7, W / 2, 0.8, 0);
+      } else if (/greigeDoor|doorMaroon/.test(leaf.color)) {
         box(g, m, W, H, T, W / 2, 0, 0);
       } else {
         box(g, m, W, H, T * 0.55, W / 2, 0, 0);
@@ -162,9 +176,14 @@ export function buildWalls(model, M) {
       return g;
     };
 
-    const door = (o, zs, zt) => {
+    const lining = (o, zs, zt) => {
       const [a0, a1] = o.span;
-      const leaf = o.leaf ?? {};
+      const jm = M.c(trimFor(finishAt(loBy, lo, (a0 + a1) / 2)) ?? trimFor(hi) ?? 'greige', 0.6);
+      put(jm, a0, a0 + 0.03, -half, half, zs, zt);
+      put(jm, a1 - 0.03, a1, -half, half, zs, zt);
+    };
+
+    const hang = (o, a0, a1, zs, zt, leaf) => {
       const W = a1 - a0 - 0.05;
       const g = leafGroup(o, W, zt - zs - 0.05, leaf);
       const hingeHi = leaf.hinge === 'hi';
@@ -179,9 +198,34 @@ export function buildWalls(model, M) {
       g.position.set(ew ? h : at + off, zs + 0.02, ew ? -(at + off) : -h);
       g.rotation.y = Math.atan2(dy, dx);
       group.add(g);
-      const jm = M.c(trimFor(finishAt(loBy, lo, (a0 + a1) / 2)) ?? trimFor(hi) ?? 'greige', 0.6);
-      put(jm, a0, a0 + 0.03, -half, half, zs, zt);
-      put(jm, a1 - 0.03, a1, -half, half, zs, zt);
+    };
+
+    /** Sliding barn door parked beside its opening. `barn.side` is the face it hangs on. */
+    const barnDoor = (o, zs, zt) => {
+      const { side, park, color } = o.barn;
+      const sg = side === 'n' || side === 'e' ? 1 : -1;
+      const W = o.span[1] - o.span[0] + 0.3;
+      const p0 = park === 'lo' ? o.span[0] - W + 0.05 : o.span[1] - 0.05;
+      const j = (a, b) => [sg > 0 ? half + a : -half - b, sg > 0 ? half + b : -half - a];
+      const wood = M.get(color ?? 'wood:#7a4e2e');
+      const iron = M.get('iron');
+      put(wood, p0, p0 + W, ...j(0.14, 0.26), zs + 0.06, zt + 0.1);
+      for (const [h0, h1] of [[0.06, 0.6], [3.1, 3.6], [zt - zs - 0.42, zt - zs + 0.1]]) put(wood, p0, p0 + W, ...j(0.26, 0.31), zs + h0, zs + h1);
+      for (const a of [p0, p0 + W - 0.45]) put(wood, a, a + 0.45, ...j(0.26, 0.32), zs + 0.06, zt + 0.1);
+      put(iron, Math.min(p0, o.span[0]) - 0.2, Math.max(p0 + W, o.span[1]) + 0.2, ...j(0.12, 0.16), zt + 0.46, zt + 0.6);
+      for (const a of [p0 + 0.4, p0 + W - 0.55]) put(iron, a, a + 0.15, ...j(0.16, 0.34), zt - 0.4, zt + 0.72);
+      const k = park === 'lo' ? p0 + W - 0.3 : p0 + 0.22;
+      put(iron, k, k + 0.08, ...j(0.36, 0.42), zs + 2.7, zs + 3.7);
+    };
+
+    const door = (o, zs, zt) => {
+      const [a0, a1] = o.span;
+      const leaf = o.leaf ?? {};
+      if (leaf.pair) {
+        hang(o, a0, (a0 + a1) / 2, zs, zt, { ...leaf, hinge: 'lo' });
+        hang(o, (a0 + a1) / 2, a1, zs, zt, { ...leaf, hinge: 'hi' });
+      } else hang(o, a0, a1, zs, zt, leaf);
+      lining(o, zs, zt);
       if (o.storm) {
         const c = trimFor(lo) === 'trim' ? -half - 0.02 : half + 0.02;
         const f = M.c('#3a2c2a', 0.4, 0.3);
@@ -258,6 +302,8 @@ export function buildWalls(model, M) {
       else if (o.type === 'door') door(o, zs, zt);
       else if (o.type === 'bifold') bifold(o, zs, zt);
       else if (o.type === 'garageDoor') garageDoor(o, zs, zt);
+      if (o.barn) barnDoor(o, zs, zt);
+      if (o.lined) lining(o, zs, zt);
       // Hinged doors and the deck slider can be walked through; windows, bifolds and shut bays cannot.
       const passable = ['door', 'opening', 'slider'].includes(o.type) || o.state === 'open';
       if (!passable) collide(o.span[0], o.span[1], `${w.id}:${o.id}`);

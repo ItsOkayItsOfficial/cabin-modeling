@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { applyVariants, roomAt } from '../src/viewer/model.js';
 import { makeGround } from '../src/viewer/terrain.js';
+import { ceilingOptions, resolveOptions } from '../src/viewer/options.js';
 
 const base = JSON.parse(readFileSync(new URL('../model/baseline.json', import.meta.url)));
 const wall = (id) => base.walls.find((w) => w.id === id);
@@ -64,4 +65,61 @@ test('variants add, patch and remove without touching the baseline', () => {
   assert.equal(ops.some((o) => o.id === 'win_kitchen'), false);
   assert.equal(JSON.stringify(base), before);
   assert.throws(() => applyVariants(base, [{ id: 'bad', patch: { walls: { nope: {} } } }]), /unknown walls "nope"/);
+});
+
+const load = (f) => JSON.parse(readFileSync(new URL(`../model/variants/${f}.json`, import.meta.url)));
+const authored = [...load('remodel-walls-doors'), ...load('western-extension')];
+const defs = [...ceilingOptions(base, authored), ...authored];
+const merge = (ids) => {
+  const { active } = resolveOptions(defs, ids);
+  return applyVariants(base, defs.filter((d) => active.includes(d.id)));
+};
+
+test('options resolve: one per choice, prerequisites and clashes hold back, then return', () => {
+  const on = (ids) => resolveOptions(defs, ids).active;
+  assert.deepEqual(on(['ceiling-living-open', 'ceiling-living-cottage']), ['ceiling-living-cottage']);
+  assert.deepEqual(on(['extension-deck']), []);
+  const both = resolveOptions(defs, ['door-west-glass', 'extension']);
+  assert.deepEqual(both.active, ['extension']);
+  assert.match(both.reasons.get('door-west-glass'), /Western extension/);
+  assert.deepEqual(on(both.wanted.filter((id) => id !== 'extension')), ['door-west-glass']);
+});
+
+test('every pair of options merges into a sound model', () => {
+  const before = JSON.stringify(base);
+  const mounted = ['frame', 'barLight', 'closetRod'];
+  const orphan = (m) => m.items.filter((i) => mounted.includes(i.type) && i.room).filter(({ pos: [x, y] }) => !m.walls.some((w) => {
+    const [along, across] = w.axis === 'x' ? [x, y] : [y, x];
+    return along >= w.span[0] && along <= w.span[1] && Math.abs(across - w.at) < w.t / 2 + 1.1;
+  })).map((i) => i.id);
+  const allowed = new Set(orphan(base));
+  for (const a of defs) for (const b of defs) {
+    const ids = [a.id, ...(a.needs ?? []), b.id, ...(b.needs ?? [])];
+    const m = merge(ids);
+    assert.deepEqual(orphan(m).filter((id) => !allowed.has(id)), [], `${ids}: left hanging`);
+    for (const w of m.walls) {
+      let end = w.span[0];
+      for (const o of [...w.openings].sort((p, q) => p.span[0] - q.span[0])) {
+        assert.ok(o.span[0] >= end - 1e-6 && o.span[1] <= w.span[1] + 1e-6, `${ids}: ${w.id}:${o.id}`);
+        end = o.span[1];
+      }
+    }
+    for (const r of m.rooms) assert.equal(roomAt(m, ...r.spawn.pos)?.id, r.id, `${ids}: ${r.id}`);
+  }
+  assert.equal(JSON.stringify(base), before);
+});
+
+test('removing a wall leaves the rest of its run standing', () => {
+  const runs = merge(['wall-hall-closet']).walls.filter((w) => w.id.startsWith('hall_s'));
+  assert.ok(runs.every((w) => w.span[1] <= 18.6 || w.span[0] >= 23));
+  assert.ok(runs.some((w) => w.openings.some((o) => o.id === 'door_guest')));
+});
+
+test('extension rooms have the sizes written on the plan', () => {
+  const m = merge(['extension']);
+  const at = (id) => m.walls.find((w) => w.id === id);
+  const gap = (a, b) => Math.abs(at(b).at - at(a).at) - at(a).t / 2 - at(b).t / 2;
+  near(gap('x_w', 'x_part_n'), ft(14, 6), 0.1, 'bedroom east-west');
+  near(gap('x_bed_s', 'x_n'), ft(17), 0.1, 'bedroom north-south');
+  near(gap('x_closet_s', 'x_n'), ft(7), 0.45, 'closet north-south');
 });

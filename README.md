@@ -21,6 +21,17 @@ The file describes the inside of a private home: room layout, doors, furnishings
 
 **Views** has camera presets, including a floor plan with the roof off. **Rooms** puts you at eye level in a room. **Layers** hides furnishings, vehicles, decor, trees, snow or labels.
 
+## Remodel options
+
+**Remodel** applies changes to the house while you look around. Everything is off at first, which is the cabin as built, and **Back to as-built** clears it all.
+
+- **Ceilings**, room by room: open rafters (the attic crawlspace removed, up to the roof) or low cottage beams under a board ceiling.
+- **Remove walls**: six interior walls.
+- **Doors**: swing direction, open doorways, double doors, a barn door, French doors to the deck, and new doorways.
+- **Western extension**: the 2020 preliminary plan, with its optional windows and deck as separate switches. What the plan leaves open is listed there as assumptions.
+
+Options combine freely. When two cannot exist together, one is held back and the panel says why. The view shows appearance only: removing walls or ceilings needs a structural engineer's review, and nothing here says which walls carry load.
+
 ## Work on it
 
 Requires Node 20 or later.
@@ -35,9 +46,9 @@ npm run build    # rebuilds share/3-e-ponderosa-drive.html
 | Path | Contents |
 |---|---|
 | `model/baseline.json` | The property: walls, openings, roofs, rooms, items, site, colours. No code. |
-| `model/variants/` | Optional overlays on the baseline. Empty for now. |
+| `model/variants/` | Remodel options, as overlays on the baseline. |
 | `src/viewer/` | Turns model data into geometry; camera, walking and lighting. |
-| `src/ui.js` | Toolbar and panels. |
+| `src/ui.js`, `src/remodel.js` | Toolbar and panels. |
 
 See [docs/MODEL_FORMAT.md](docs/MODEL_FORMAT.md) for the data format and how variants work.
 
@@ -59,7 +70,7 @@ Estimated because no photo shows them: closet interiors, the wall between the pr
 
 This is a visualisation, not a survey. Measure on site before ordering or building anything.
 
-The source photos, sketches and the 2020 western-extension proposal are private and are not in this repository. The extension is not part of the model.
+The source photos, sketches and the 2020 western-extension proposal are private and are not in this repository. The extension is an option, not part of the as-built model.
 
 ## Later
 

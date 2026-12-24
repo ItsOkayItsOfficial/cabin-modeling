@@ -1,9 +1,10 @@
 /** Toolbar, panels, labels and accessibility glue. All text from model data is inserted with textContent. */
 import { roomAt } from './viewer/model.js';
+import { mountRemodel } from './remodel.js';
 
 const CONF_COLORS = { sketch: '#6fb3a0', photo: '#e9b872', estimate: '#d98a8a' };
 
-function el(tag, props = {}, ...kids) {
+export function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k === 'class') n.className = v;
@@ -22,7 +23,7 @@ export function mountUI(viewer) {
   const live = $('live');
   const hint = $('hint');
   const labelHost = $('labels');
-  const buttons = { views: $('btn-views'), rooms: $('btn-rooms'), layers: $('btn-layers'), about: $('btn-about') };
+  const buttons = { views: $('btn-views'), rooms: $('btn-rooms'), remodel: $('btn-remodel'), layers: $('btn-layers'), about: $('btn-about') };
   let openPanel = null;
   let hintTimer = 0;
 
@@ -64,6 +65,7 @@ export function mountUI(viewer) {
     if (!openPanel) return;
     const b = buttons[openPanel];
     panel.hidden = true;
+    panel.classList.remove('docked');
     b.setAttribute('aria-expanded', 'false');
     openPanel = null;
     if (returnFocus) b.focus();
@@ -73,6 +75,8 @@ export function mountUI(viewer) {
     if (openPanel === name) return closePanel();
     if (openPanel) closePanel(false);
     panel.replaceChildren(...build());
+    panel.classList.toggle('docked', name === 'remodel');
+    panel.scrollTop = 0;
     panel.hidden = false;
     panel.setAttribute('role', 'region');
     panel.setAttribute('aria-label', buttons[name].textContent.trim());
@@ -125,22 +129,6 @@ export function mountUI(viewer) {
     const fx = el('input', { type: 'checkbox', id: 'fx-detail', onchange: (e) => viewer.setDetail(e.target.checked, true) });
     fx.checked = viewer.detail;
     out.push(el('div', { class: 'row' }, fx, el('label', { for: 'fx-detail' }, document.createTextNode('Contact shading'), el('small', { text: 'Softer corners and depth. Turn off if movement feels slow.' }))));
-    if (viewer.variantDefs.length) {
-      out.push(el('h3', { text: 'Proposed variants' }));
-      for (const v of viewer.variantDefs) {
-        const id = `variant-${v.id}`;
-        const input = el('input', { type: 'checkbox', id, onchange: (e) => {
-          const set = new Set(viewer.activeVariants);
-          if (e.target.checked) set.add(v.id); else set.delete(v.id);
-          viewer.setVariants([...set]);
-          announce(`${v.name} ${e.target.checked ? 'shown' : 'hidden'}`);
-        } });
-        input.checked = viewer.activeVariants.includes(v.id);
-        const label = el('label', { for: id }, document.createTextNode(v.name), el('small', { text: v.summary ?? '' }));
-        out.push(el('div', { class: 'row' }, input, label));
-      }
-      out.push(el('p', { text: 'Variants are shown in amber and are never part of the baseline model.' }));
-    }
     return out;
   };
 
@@ -170,6 +158,8 @@ export function mountUI(viewer) {
 
   buttons.views.addEventListener('click', () => togglePanel('views', viewsContent));
   buttons.rooms.addEventListener('click', () => togglePanel('rooms', roomsContent));
+  const remodel = mountRemodel(viewer, announce, () => closePanel());
+  buttons.remodel.addEventListener('click', () => togglePanel('remodel', remodel.content));
   buttons.layers.addEventListener('click', () => togglePanel('layers', layersContent));
   buttons.about.addEventListener('click', () => togglePanel('about', aboutContent));
   window.addEventListener('keydown', (e) => {
@@ -177,7 +167,8 @@ export function mountUI(viewer) {
     else if (e.key.toLowerCase() === 'h' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey) togglePanel('about', aboutContent);
   });
   document.addEventListener('pointerdown', (e) => {
-    if (openPanel && !panel.contains(e.target) && !$('toolbar').contains(e.target)) closePanel(false);
+    // The remodel panel stays put so the model can be turned and walked while trying options.
+    if (openPanel && openPanel !== 'remodel' && !panel.contains(e.target) && !$('toolbar').contains(e.target)) closePanel(false);
   });
 
   // ---------- main toolbar ----------
@@ -210,7 +201,12 @@ export function mountUI(viewer) {
   const baseSubtitle = subtitle.textContent;
   let lastRoom = null;
   const syncRoom = () => {
-    if (viewer.mode !== 'walk') { subtitle.textContent = baseSubtitle; lastRoom = null; return; }
+    if (viewer.mode !== 'walk') {
+      const n = viewer.activeVariants.length;
+      subtitle.textContent = n ? `Remodel · ${n} option${n > 1 ? 's' : ''} on` : baseSubtitle;
+      lastRoom = null;
+      return;
+    }
     const r = roomAt(viewer.model, viewer.walk.x, viewer.walk.y);
     const name = r ? `Inside · ${r.name}` : 'Outside';
     if (name !== lastRoom) { lastRoom = name; subtitle.textContent = name; }
@@ -243,7 +239,12 @@ export function mountUI(viewer) {
   viewer.on((type) => {
     if (type === 'mode') { syncMode(); syncRoom(); }
     else if (type === 'roof') syncRoof();
-    else if (type === 'rebuilt') { rebuildLabels(); if (openPanel) closePanel(false); }
+    else if (type === 'rebuilt') {
+      rebuildLabels();
+      syncRoom();
+      if (openPanel === 'remodel') remodel.sync();
+      else if (openPanel) closePanel(false);
+    }
     else if (type === 'frame') { placeLabels(); }
     else if (type === 'walk') syncRoom();
     else if (type === 'room') syncRoom();

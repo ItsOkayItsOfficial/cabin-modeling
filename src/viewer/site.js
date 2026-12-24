@@ -160,6 +160,32 @@ function buildDeck(site, M, snow) {
   return g;
 }
 
+/** Decks, slabs and landings that belong to remodel options. */
+function addedDecks(model, M) {
+  const B = new Batch();
+  const rim = M.c('#6b4a30', 0.9);
+  for (const d of model.decks) {
+    const [a, b, c, e] = d.rect;
+    const slab = d.mat === 'concrete';
+    const top = M.get(d.mat ?? 'deck');
+    if (slab) B.box(top, a, c, b, e, -1.5, d.z);
+    else {
+      B.box({ t: top, e: rim, w: rim, n: rim, s: rim }, a, c, b, e, d.z - 0.45, d.z);
+      B.box(M.c('#2a2019', 1), a + 0.3, c - 0.3, b + 0.3, e - 0.3, -1.4, d.z - 0.44);
+    }
+    if (!d.steps) continue;
+    const [p, q, r, s] = d.steps;
+    const n = d.stepCount ?? 2;
+    for (let i = 0; i < n; i++) {
+      const w = (s - q) / n;
+      const y = d.stepsTo === 'n' ? q + i * w : s - (i + 1) * w;
+      const z = d.z - ((i + 1) * (d.z + 0.3)) / (n + 1);
+      B.box(slab ? top : { t: top, e: rim, w: rim, n: rim, s: rim }, p, r, y, y + w, slab ? -1.2 : z - 0.4, z);
+    }
+  }
+  return B.build('added-decks');
+}
+
 function neighbors(site, M, snow) {
   const g = new THREE.Group();
   for (const n of site.neighbors) {
@@ -228,7 +254,7 @@ function brush(site, M, G) {
   return m;
 }
 
-function rocks(M) {
+function rocks(M, covered) {
   const g = new THREE.Group();
   const r = mulberry32(5);
   const geo = new THREE.IcosahedronGeometry(1, 2);
@@ -246,12 +272,22 @@ function rocks(M) {
   const M4 = new THREE.Matrix4();
   list.forEach(([x, y, s], i) => {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 3, r() * 6, r() * 3));
-    m.setMatrixAt(i, M4.compose(new THREE.Vector3(x, -0.42, -y), q, new THREE.Vector3(s * 1.25, s * 0.8, s)));
+    m.setMatrixAt(i, M4.compose(new THREE.Vector3(x, -0.42, -y), q, (covered(x, y) ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(s * 1.25, s * 0.8, s))));
     m.setColorAt(i, new THREE.Color(['#8c8880', '#6f6d69', '#a19a8c', '#7d766c'][i % 4]));
   });
   m.castShadow = m.receiveShadow = true;
   g.add(m);
   return g;
+}
+
+/** Distant treeline textures, painted once and shared by every rebuild. */
+let bands;
+function horizon() {
+  if (!bands) {
+    bands = { snow: TX.forestBand(true), bare: TX.forestBand(false) };
+    for (const t of Object.values(bands)) t.repeat.set(5, 1);
+  }
+  return bands;
 }
 
 export function buildSite(model, M) {
@@ -304,13 +340,15 @@ export function buildSite(model, M) {
   w.name = 'water';
   group.add(w);
 
-  group.add(buildDeck(site, M, snow));
+  group.add(buildDeck(site, M, snow), addedDecks(model, M));
+  const added = [...model.floors.filter((f) => f.variant).map((f) => f.rect), ...model.decks.flatMap((k) => [k.rect, k.steps].filter(Boolean))];
+  const covered = (x, y) => added.some(([a, b, c, e]) => x > a - 0.5 && x < c + 0.5 && y > b - 0.5 && y < e + 0.5);
   const fences = new THREE.Group();
   const caps = new THREE.Group();
   for (const f of site.fences) railFence(fences, M, f, G, colliders, caps);
   group.add(mergeStatic(fences));
   snow.add(mergeStatic(caps));
-  group.add(neighbors(site, M, snow), brush(site, M, G), rocks(M));
+  group.add(neighbors(site, M, snow), brush(site, M, G), rocks(M, covered));
 
   // Overhead service line and pole at the south-west.
   const pole = new THREE.Group();
@@ -323,9 +361,7 @@ export function buildSite(model, M) {
   const far = new THREE.Group();
   far.name = 'backdrop';
   const bandMat = (o) => new THREE.MeshBasicMaterial({ transparent: true, side: THREE.BackSide, depthWrite: false, fog: false, ...o });
-  const tex = { snow: TX.forestBand(true), bare: TX.forestBand(false) };
-  tex.snow.repeat.set(5, 1);
-  tex.bare.repeat.set(5, 1);
+  const tex = horizon();
   const ridge = new THREE.CylinderGeometry(980, 980, 1, 160, 1, true);
   const rp = ridge.attributes.position;
   for (let i = 0; i < rp.count; i++) {
