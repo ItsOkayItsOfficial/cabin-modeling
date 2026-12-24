@@ -230,9 +230,8 @@ button[aria-pressed='true']:hover, button[aria-expanded='true']:hover { backgrou
   content: ''; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 2px solid #20170a; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
 }
 .grip::after { content: '↔'; position: absolute; color: var(--accent-ink); font: 700 15px/1 system-ui, sans-serif; transform: rotate(var(--turn, 0)); }
-.grip.start, .grip.end { width: 32px; margin-left: -16px; }
-.grip.start::before, .grip.end::before { width: 9px; height: 22px; border-radius: 4px; transform: rotate(var(--turn, 0)); }
-.grip.start::after, .grip.end::after { content: ''; }
+.grip.start::before, .grip.end::before, .grip.top::before, .grip.sill::before { width: 13px; height: 28px; border-radius: 5px; transform: rotate(var(--turn, 0)); }
+.grip.start::after, .grip.end::after, .grip.top::after, .grip.sill::after { content: ''; }
 .grip.carry::after { content: '✥'; }
 .grip.turn::after { content: '↻'; font-size: 16px; }
 .grip.turn::before { background: #fff; }
@@ -253,6 +252,20 @@ body.editing #labels { display: none; }
 .panel .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .panel .cards button { display: block; padding: 0 0 5px; border-color: var(--line); overflow: hidden; background: rgba(255, 255, 255, 0.04); font-size: 12px; line-height: 1.2; white-space: normal; text-align: center; }
 .panel .cards canvas { display: block; width: 100%; aspect-ratio: 1; margin-bottom: 4px; background: #d9d6cf; }
+.panel .styles svg { display: block; width: 100%; height: auto; stroke: none; stroke-width: 1; background: #d9d6cf; }
+.styles .floor, .styles .bare { fill: #b3aea3; }
+.styles .frame { fill: #fbfaf6; stroke: #8f897c; }
+.styles .gap { fill: #6f6a60; }
+.styles .pane { fill: #a9c4d1; stroke: #7e8d92; stroke-width: 0.6; }
+.styles .leaf { fill: #efece3; stroke: #8f897c; stroke-width: 0.8; }
+.styles .line { fill: none; stroke: #a8a294; }
+.styles .pull { fill: #33302b; }
+.panel .cards small { display: block; color: var(--ink-dim); font-size: 11px; }
+.panel .cards button[aria-pressed='true'] { border-color: var(--accent); color: var(--ink); }
+.panel .cards span { display: block; margin-top: 4px; }
+.panel p.lead { margin: 8px 2px 2px; font-weight: 600; font-size: 13px; color: var(--ink); }
+.panel ul.can { margin: 4px 0 8px; padding-left: 20px; }
+.panel ul.can li { margin: 4px 0; }
 .panel .head .icon { padding: 0 8px; }
 button[aria-disabled='true'] { opacity: 0.35; cursor: default; }
 .panel input[type='text'] {

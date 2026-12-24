@@ -5,12 +5,15 @@ import { ENGINEER_NOTE } from './remodel.js';
 import { Marks, boxCorners } from './marks.js';
 import { FT, toV3 } from './viewer/units.js';
 import { editCount, wallReach } from './design.js';
-import { findOpening, fitHeight, fitSpan, isExterior, listParts, openingDistances, openingLimits, wallDistances, wallPieces } from './viewer/edits.js';
+import { findOpening, fitHeight, fitSpan, compass, isExterior, listParts, openingDistances, openingLimits, wallDistances, wallPieces } from './viewer/edits.js';
 import { formatFt, parseFt } from './viewer/length.js';
 import { catalogEntry, itemRules } from './viewer/catalog.js';
+import { styleOf } from './viewer/openings.js';
 import { itemDistances, listItems } from './viewer/items.js';
 import { extents, itemTitle } from './viewer/edits.js';
 import { itemTools } from './edit-items.js';
+import { openingTools } from './edit-openings.js';
+import { freeStretches } from './viewer/openwalls.js';
 
 const INCH = 1 / 12;
 const TAP = 6; // px of movement that still count as a tap
@@ -33,7 +36,10 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   let nudge = 0;
   let refs = null; // panel elements
   let parts = { walls: [], openings: [], items: [] };
-  let adding = false; // the catalog is open
+  let adding = false; // the furniture catalog is open
+  let styling = null; // the window and door styles are open: {wall} to add to, or {id} to change
+  let above = true; // looking straight down, where heights cannot be dragged
+  let clicked = null; // where on a wall the last click landed: {wall, along}
   let reach = null;
 
   const model = () => viewer.designed;
@@ -65,6 +71,8 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     return [openingBox(wall, { ...opening, ...change })];
   };
   /** Height for lines and handles: on top when looking down, at chest height when standing in the house. */
+  const steep = () => viewer.mode !== 'walk' && viewer.camera.getWorldDirection(new THREE.Vector3()).y < -0.88;
+  const midZ = (w, o) => (steep() ? markZ(w) : (w.floorZ ?? model().floorZ) + (o.sill + o.head) / 2);
   const markZ = (w) => {
     const [z0, z1] = zRange(w);
     return viewer.camera.position.y / FT > z1 ? z1 : z0 + 3.4;
@@ -108,11 +116,17 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
         const { wall: w } = findOpening(model(), selected.id);
         const o = openingNow();
         const { lo, hi } = openingDistances(model(), selected.id);
-        const z = markZ(w);
+        const z = steep() ? markZ(w) : (w.floorZ ?? model().floorZ) + o.head + 0.25;
         const line = (a, b, off) => { if (b - a > 0.05) lines.push({ a: toV3(...xy(w, a, w.at), z), b: toV3(...xy(w, b, w.at), z), text: formatFt(b - a), off }); };
         line(lo, o.span[0], 24);
         line(...o.span, -30);
         line(o.span[1], hi, 24);
+        if (!steep()) {
+          const f = w.floorZ ?? model().floorZ;
+          const up = (a, b, off) => { if (b - a > 0.05) lines.push({ a: toV3(...xy(w, o.span[1] + 0.3, w.at), f + a), b: toV3(...xy(w, o.span[1] + 0.3, w.at), f + b), text: formatFt(b - a), off }); };
+          up(o.sill, o.head, 26);
+          up(0, o.sill, 26);
+        }
       }
     }
     marks.set({ boxes, lines });
@@ -130,7 +144,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     });
     return { el: n, role };
   };
-  const grips = { move: grip('move', 'Drag to move'), start: grip('start', 'Drag to resize'), end: grip('end', 'Drag to resize'), carry: grip('carry', 'Drag to move'), turn: grip('turn', 'Drag to turn') };
+  const grips = { move: grip('move', 'Drag to move'), start: grip('start', 'Drag to resize'), end: grip('end', 'Drag to resize'), top: grip('top', 'Drag to change the height'), sill: grip('sill', 'Drag to change the sill height'), carry: grip('carry', 'Drag to move'), turn: grip('turn', 'Drag to turn') };
 
   function placeHandles() {
     const list = [];
@@ -161,13 +175,22 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
         }
       } else {
         const { wall: w } = findOpening(model(), selected.id);
-        const { span } = openingNow();
+        const o = openingNow();
+        const { span } = o;
         const c = (span[0] + span[1]) / 2;
-        const at = (a) => toV3(...xy(w, a, w.at), markZ(w));
+        const at = (a) => toV3(...xy(w, a, w.at), midZ(w, o));
         for (const [g, a] of [[grips.move, c], [grips.start, span[0]], [grips.end, span[1]]]) {
           g.at = at(a);
           g.axis = at(a + 1);
           g.from = g === grips.move ? null : at(c);
+          list.push(g);
+        }
+        // From straight above there is no height to pull on.
+        if (!steep()) for (const [g, v] of [[grips.top, o.head], ...(o.type === 'window' ? [[grips.sill, o.sill]] : [])]) {
+          const f = w.floorZ ?? model().floorZ;
+          g.at = toV3(...xy(w, c, w.at), f + v);
+          g.axis = toV3(...xy(w, c, w.at), f + v + 1);
+          g.from = at(c);
           list.push(g);
         }
       }
@@ -183,6 +206,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     return ray.ray;
   };
   const items = itemTools(viewer, { marks, at: aim, commit: (...a) => commit(...a), announce });
+  const openings = openingTools(viewer, { change: (...a) => changeOpenings(...a), announce });
 
   /** The part under a screen point. Walls are thin from above, so points around it are tried as well. */
   function pick(x, y, slack = 5) {
@@ -212,7 +236,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
       const onTop = Math.abs(p.y / FT - zRange(w)[1]) < 0.02;
       const o = w.openings?.find((q) => along > q.span[0] && along < q.span[1] && (onTop || (z > q.sill - 0.1 && z < q.head + 0.1)));
       const wall = parts.walls.find((q) => wallPieces(m, q.id).includes(w));
-      return { part: o ? { kind: 'opening', id: o.id } : wall && { kind: 'wall', id: wall.id }, wall: wall?.id, point: p };
+      return { part: o ? { kind: 'opening', id: o.id } : wall && { kind: 'wall', id: wall.id }, wall: wall?.id, along, point: p };
     };
     if (viewer.roofOn) {
       aim(x, y);
@@ -226,9 +250,9 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   // ---------- dragging ----------
   /** Position along the drag axis, in feet, of the point nearest to the pointer's line of sight. */
-  function slide(e, w, across, origin) {
+  function slide(e, w, across, origin, up = false) {
     const r = aim(e.clientX, e.clientY);
-    const axis = (w.axis === 'x') === across ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(1, 0, 0);
+    const axis = up ? new THREE.Vector3(0, 1, 0) : (w.axis === 'x') === across ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(1, 0, 0);
     const b = axis.dot(r.direction);
     const k = 1 - b * b;
     if (k < 0.004) return null; // looking straight along it
@@ -249,10 +273,11 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     const isWall = selected.kind === 'wall';
     const w = isWall ? wallOf(selected.id) : findOpening(model(), selected.id).wall;
     const origin = (point ?? grips[role].at).clone();
-    const t0 = slide(e, w, isWall, origin);
+    const up = role === 'top' || role === 'sill';
+    const t0 = slide(e, w, isWall, origin, up);
     if (t0 === null) return;
     const o = isWall ? null : findOpening(model(), selected.id).opening;
-    drag = { id: e.pointerId, role, w, origin, t0, isWall, move: isWall ? movedBy(selected.id) : 0, span: o?.span, limits: o && openingLimits(model(), selected.id) };
+    drag = { id: e.pointerId, role, w, origin, t0, isWall, up, o, up0: o?.type === 'window' && role === 'move' && !steep() ? slide(e, w, false, origin, true) : null, move: isWall ? movedBy(selected.id) : 0, span: o?.span, limits: o && openingLimits(model(), selected.id) };
     track();
   }
 
@@ -274,13 +299,22 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
       syncFields();
       return;
     }
-    const t = slide(e, drag.w, drag.isWall, drag.origin);
+    const t = slide(e, drag.w, drag.isWall, drag.origin, drag.up);
     if (t === null) return;
     const d = t - drag.t0;
     if (drag.isWall) live = { move: clamp(snap(drag.move + d), reach.lo.at, reach.hi.at) };
     else {
       const { span: [a, b], limits: lim, role } = drag;
-      if (role === 'move') live = { span: fitSpan(lim, [a + snap(d), b + snap(d)]) };
+      const { sill, head, type } = drag.o;
+      if (role === 'top') { const [q, h] = fitHeight(lim, type, sill, Math.max(snap(head + d), sill + lim.minHeight)); live = { sill: q, head: h }; }
+      else if (role === 'sill') { const [q, h] = fitHeight(lim, type, Math.min(snap(sill + d), head - lim.minHeight), head); live = { sill: q, head: h }; }
+      else if (role === 'move') {
+        live = { span: fitSpan(lim, [a + snap(d), b + snap(d)]) };
+        // A window follows the pointer up and down too, once it is clearly meant.
+        const rise = drag.up0 === null ? null : slide(e, drag.w, false, drag.origin, true);
+        if (rise !== null && Math.abs(rise - drag.up0) > 0.45) drag.rising = true;
+        if (drag.rising && rise !== null) { const v = clamp(snap(rise - drag.up0), lim.sill[0] - sill, lim.head[1] - head); live = { ...live, sill: sill + v, head: head + v }; }
+      }
       else if (role === 'start') live = { span: [clamp(a + snap(d), Math.max(lim.lo, b - lim.width[1]), b - lim.width[0]), b] };
       else live = { span: [a, clamp(b + snap(d), a + lim.width[0], Math.min(lim.hi, a + lim.width[1]))] };
     }
@@ -323,7 +357,9 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     press = null;
     if (moved > TAP) return;
     if (viewer.comparing) viewer.setCompare(false);
-    select(pick(e.clientX, e.clientY, e.pointerType === 'mouse' ? 5 : 16)?.part ?? null);
+    const hit = pick(e.clientX, e.clientY, e.pointerType === 'mouse' ? 5 : 16);
+    clicked = hit?.wall && Number.isFinite(hit.along) ? { wall: hit.wall, along: hit.along } : null;
+    select(hit?.part ?? null);
   });
   window.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); press = null; });
   canvas.addEventListener('pointermove', (e) => {
@@ -345,6 +381,125 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     viewer.setDesign({ ...viewer.design, edits: { ...viewer.design.edits, [kind]: list } }, { label });
   }
 
+  /** Sets several openings in one step. */
+  function changeOpenings(patch, label) {
+    live = null;
+    viewer.setDesign({ ...viewer.design, edits: { ...viewer.design.edits, openings: { ...viewer.design.edits.openings, ...patch } } }, { label });
+  }
+
+  const cap = (t) => t[0].toUpperCase() + t.slice(1);
+  /** Takes the selected part out of the design, or says why it stays. */
+  function remove() {
+    if (!selected || viewer.comparing) return;
+    if (selected.kind === 'item') {
+      if (itemRules(items.now(selected.id)).remove) items.remove(selected.id);
+      return;
+    }
+    live = null;
+    const { kind, id } = selected;
+    if (kind === 'wall' && reach?.fixed) { announce(reach.fixed); return; }
+    const name = nameOf(selected);
+    const added = !!viewer.design.edits[PLURAL[kind]][id]?.type;
+    commit(PLURAL[kind], id, added ? null : { removed: true }, `Remove ${name.split(' · ')[0].toLowerCase()}`);
+    announce(`${cap(name)} removed. Undo brings it back`);
+  }
+
+  function addTo(wall, style, from) {
+    const spans = freeStretches(model(), wall).sort((a, b) => b.hi - b.lo - a.hi + a.lo);
+    const at = from?.at ?? (clicked?.wall === wall ? clicked.along : null) ?? (spans[0] ? (spans[0].lo + spans[0].hi) / 2 : null);
+    const id = at !== null && openings.add(wall, style, at, from);
+    if (!id) return;
+    styling = null;
+    select({ kind: 'opening', id }, { say: false });
+  }
+
+  /** Looks at the selected wall or opening from the front, from outside for an outside wall. */
+  function face() {
+    if (!selected || selected.kind === 'item') return;
+    flush();
+    if (viewer.comparing) viewer.setCompare(false);
+    const isWall = selected.kind === 'wall';
+    const { wall: w, opening: o } = isWall ? { wall: wallOf(selected.id) } : findOpening(model(), selected.id);
+    const span = isWall ? w.span : o.span;
+    const c = (span[0] + span[1]) / 2;
+    const f0 = w.floorZ ?? model().floorZ;
+    const z = f0 + (isWall ? 3.6 : clamp((o.sill + o.head) / 2, 3, 6));
+    const target = toV3(...xy(w, c, w.at), z);
+    if (viewer.mode === 'walk') { viewer.lookAt(target); return; }
+    const need = isWall ? Math.min(span[1] - span[0], 24) * 0.9 : Math.max(span[1] - span[0] + 5, 9);
+    let side;
+    let lift;
+    if (isExterior(w) && ['south', 'west'].includes(compass(w))) side = -1; else side = 1;
+    if (isExterior(w)) { lift = 6; viewer.setRoof(true); }
+    else {
+      const [a, b] = wallDistances(model(), isWall ? selected.id : parts.openings.find((p) => p.id === selected.id).wall, c);
+      side = (a?.dist ?? 0) > (b?.dist ?? 0) ? -1 : 1;
+      // High enough to see over the wall across the room.
+      lift = clamp((Math.atan(8.4 / Math.max(3, Math.max(a?.dist ?? 0, b?.dist ?? 0))) * 180) / Math.PI + 4, 30, 58);
+      if (viewer.roofOn) viewer.setRoof(false);
+    }
+    const f = free();
+    const { clientWidth: W, clientHeight: H } = canvas;
+    const share = Math.min((f.right - f.left) / H, 1.4);
+    const dist = clamp(need / share / 0.75, 16, 44);
+    // Points on the face that should be in sight: the middle and near the corners.
+    const [lo, hi] = isWall ? [f0 + 2, f0 + 6.5] : [f0 + o.sill, f0 + o.head];
+    const facePoints = (dir) => [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]].map(([u, v]) => toV3(...xy(w, c + u * Math.min(span[1] - span[0], 10), w.at + dir * (w.t / 2 + 0.3)), (lo + hi) / 2 + v * (hi - lo)));
+    const spot = (dir, yaw, tilt, near) => {
+      const [a, b, d] = [(tilt * Math.PI) / 180, (yaw * Math.PI) / 180, dist * near];
+      const away = toV3(...xy(w, Math.sin(b) * Math.cos(a), dir * Math.cos(b) * Math.cos(a)), Math.sin(a)).normalize();
+      const right = new THREE.Vector3(0, 1, 0).cross(away).normalize();
+      // Shifted so that the part lands in the space beside the panel, not behind it.
+      const perPx = (d * 0.83 * FT) / H;
+      const at = target.clone().addScaledVector(right, -((f.left + f.right) / 2 - W / 2) * perPx);
+      at.y += ((f.top + f.bottom) / 2 - H / 2) * perPx;
+      return { dir, pos: at.clone().addScaledVector(away, d * FT), at };
+    };
+    // Close enough to see, far enough to keep the top and bottom handles on screen.
+    const closest = (hi - lo + 2) / (((f.bottom - f.top) / H) * 0.83);
+    const spots = [];
+    for (const dir of isExterior(w) ? [side] : [side, -side]) for (const yaw of [0, 20, -20, 40, -40, 60, -60]) for (const up of [0, 8, 18, 30]) for (const near of [1, 0.75, 0.5]) {
+      if (up && lift + up > 60) continue;
+      if (near < 1 && dist * near < closest) continue;
+      spots.push({ cost: Math.abs(yaw) / 25 + up / 14 + (1 - near) * 3 + (dir === side ? 0 : 1.5), args: [dir, yaw, lift + up, near] });
+    }
+    spots.sort((a, b) => a.cost - b.cost);
+    const best = clearest(spots.map((s) => () => spot(...s.args)), facePoints);
+    viewer.flyTo(best.pos, best.at);
+  }
+
+  /** The first spot that sees all of `points`, or else the one that sees most of them. Trees, cars and walls get in the way. */
+  function clearest(spots, points) {
+    const { root, roofGroup } = viewer.content;
+    // Judge with the roof where it is going, not where its animation is now.
+    const roof = [roofGroup.position.y, roofGroup.visible];
+    if (viewer.roofOn) roofGroup.position.y = 0;
+    roofGroup.visible = viewer.roofOn;
+    roofGroup.updateMatrixWorld(true);
+    const solid = [];
+    root.traverseVisible((m) => { if (m.isMesh) solid.push(m); });
+    const look = new THREE.Raycaster();
+    const until = performance.now() + 400;
+    let best = null;
+    for (const make of spots) {
+      const s = make();
+      let seen = 0;
+      let missed = 0;
+      for (const p of points(s.dir)) {
+        const line = p.clone().sub(s.pos);
+        look.far = line.length();
+        look.set(s.pos, line.normalize());
+        if (look.intersectObjects(solid, false).length) missed++; else seen++;
+        if (best && 5 - missed <= best.seen) break;
+      }
+      if (!best || seen > best.seen) best = { ...s, seen };
+      if (best.seen === 5 || performance.now() > until) break;
+    }
+    [roofGroup.position.y, roofGroup.visible] = roof;
+    roofGroup.updateMatrixWorld(true);
+    return best;
+  }
+
   /** Turns the values on screen into an edit, measured from the design without edits. */
   function flush() {
     clearTimeout(nudge);
@@ -360,6 +515,12 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
       return;
     }
     const now = { ...findOpening(model(), selected.id).opening, ...change };
+    const mine = viewer.design.edits.openings[selected.id];
+    if (mine?.type) {
+      commit('openings', selected.id, openings.written(mine, now), change.span && !change.head && Math.abs(change.span[1] - change.span[0] - (findOpening(model(), selected.id).opening.span[1] - findOpening(model(), selected.id).opening.span[0])) < 0.004 ? 'Move opening' : 'Resize opening');
+      announce(`${nameOf(selected)}, ${formatFt(now.span[1] - now.span[0])} wide`);
+      return;
+    }
     const was = findOpening(viewer.plain, selected.id).opening;
     const edit = {};
     const mid = ([a, b]) => (a + b) / 2;
@@ -401,14 +562,15 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   // With the canvas focused, arrows push the selected part the way they point on screen.
   // Esc lets go of the part first; a second press closes the panel.
   window.addEventListener('keydown', (e) => {
-    if (!on || e.key !== 'Escape' || (!selected && !adding)) return;
+    if (!on || e.key !== 'Escape' || (!selected && !adding && !styling)) return;
     e.stopPropagation();
     if (drag) endDrag();
-    else if (adding) { adding = false; renderPart(); } else { flush(); select(null); }
+    else if (adding || styling) { adding = false; styling = null; renderPart(); } else { flush(); select(null); }
   }, true);
   canvas.addEventListener('keydown', (e) => {
     if (!on || e.ctrlKey || e.metaKey || e.altKey) return;
     if (selected?.kind === 'item' && !viewer.comparing) { itemKey(e); return; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !viewer.comparing) { e.preventDefault(); remove(); return; }
     if (viewer.mode === 'walk') return;
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!dir || !selected || viewer.comparing) return;
@@ -485,6 +647,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     const id = items.add(entry, spot, facing, from ? { look: from.edit.look, size: from.edit.size } : {});
     if (!id) return;
     adding = false;
+    styling = null;
     select({ kind: 'item', id }, { say: false });
     const at = toV3(...items.now(id).pos, items.entryOf(id).obj.position.y);
     const s = marks.segment(at, at)?.[0];
@@ -499,11 +662,13 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     if (part && !exists(part)) part = null;
     const changed = !same(part, selected);
     selected = part;
+    const open = styling;
     if (part) adding = false;
+    if (changed) styling = null;
     hover = null;
     measure();
     redraw();
-    if (refs && (changed || refs.catalog)) { renderPart(); panel.scrollTop = 0; }
+    if (refs && (changed || refs.catalog || open)) { renderPart(); panel.scrollTop = 0; }
     if (say && changed) announce(part ? nameOf(part) : 'Nothing selected');
   }
 
@@ -543,13 +708,32 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     const { body, picker } = refs;
     picker.value = selected ? `${selected.kind}:${selected.id}` : '';
     refs.catalog = adding;
-    refs.add.hidden = adding;
+    refs.add.hidden = adding || !!styling;
     if (adding) {
       body.replaceChildren(...items.catalog(addItem, () => { adding = false; renderPart(); }));
       return;
     }
     if (!selected) {
-      body.replaceChildren(el('p', { text: 'Tap a wall, door, window or piece of furniture in the model, or pick one from the list. Then drag it, use the arrow keys, or type a size.' }));
+      body.replaceChildren(
+        el('p', { text: 'Tap something in the model, or pick it from the list. Then you can:' }),
+        el('ul', { class: 'can' },
+          el('li', {}, el('b', { text: 'Window or door' }), ': move it, make it wider or taller, change its style, or remove it.'),
+          el('li', {}, el('b', { text: 'Inside wall' }), ': move it, remove it, or add a window or door.'),
+          el('li', {}, el('b', { text: 'Outside wall' }), ': add a window or door. The wall itself stays.'),
+          el('li', {}, el('b', { text: 'Furniture, fixture or picture' }), ': remove it. Most furniture and pictures can be moved too.')));
+      return;
+    }
+    if (styling) {
+      const back = () => { styling = null; renderPart(); };
+      const { id } = styling;
+      if (styling.wall) body.replaceChildren(...openings.catalog(styling.wall, { title: 'Pick one to add it to this wall.', choose: (s) => addTo(styling.wall, s), close: back }));
+      else {
+        const lim = openingLimits(model(), id);
+        body.replaceChildren(...openings.catalog(parts.openings.find((p) => p.id === id).wall, {
+          title: 'Pick a style. It goes in the same place.', room: lim.hi - lim.lo, current: findOpening(model(), id).opening.style, close: back,
+          choose: (s) => { const next = openings.restyle(id, s); if (next) { styling = null; select({ kind: 'opening', id: next }); renderPart(); } }
+        }));
+      }
       return;
     }
     if (selected.kind === 'item') {
@@ -558,6 +742,9 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
       return;
     }
     const out = [];
+    const line = (props) => el('button', { type: 'button', class: 'line', ...props });
+    const wallId = selected.kind === 'wall' ? selected.id : parts.openings.find((p) => p.id === selected.id).wall;
+    const acts = [line({ text: viewer.mode === 'walk' ? 'Look at it' : 'Face it', title: 'Look at it from the front', onclick: face })];
     const bases = viewer.design.edits[PLURAL[selected.kind]];
     if (selected.kind === 'wall') {
       if (reach.fixed) out.push(el('p', { class: 'why', text: reach.fixed }));
@@ -579,19 +766,36 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
         });
         out.push(moved);
       }
+      if (!wallPieces(model(), wallId)[0].id.startsWith('x_flue_')) out.push(line({ class: 'line add', text: '+ Add a window or door to this wall', onclick: () => { styling = { wall: wallId }; renderPart(); panel.scrollTop = 0; } }));
+      if (!reach.fixed) acts.push(line({ text: 'Remove wall', onclick: remove }));
     } else {
       const { wall: w, opening: o } = findOpening(model(), selected.id);
       const [less, more] = w.axis === 'x' ? ['west', 'east'] : ['south', 'north'];
       const gap = () => openingDistances(model(), selected.id);
+      out.push(el('p', { class: 'lead', text: 'Resize' }));
       out.push(length('Width', () => { const { span } = openingNow(); return span[1] - span[0]; }, (v) => setField('width', v)));
       if (o.type === 'window') out.push(length('Sill above floor', () => openingNow().sill, (v) => setField('sill', v)));
       out.push(length('Top above floor', () => openingNow().head, (v) => setField('head', v)));
       out.push(length(`Wall to the ${less}`, () => openingNow().span[0] - gap().lo, (v) => setField('lo', v)));
       out.push(length(`Wall to the ${more}`, () => gap().hi - openingNow().span[1], (v) => setField('hi', v)));
       out.push(el('p', { class: 'fine', text: `It can be ${formatFt(gap().limits.width[0])} to ${formatFt(Math.min(gap().limits.width[1], gap().limits.hi - gap().limits.lo))} wide, and stays between the nearest corners and openings.` }));
-      if (isExterior(w)) out.push(el('p', { class: 'fine', text: 'In an outside wall. The wall itself stays put.' }));
+      const tip = el('p', { class: 'fine' });
+      fields.push(() => { tip.textContent = steep() ? 'Drag the bars at its ends to change the width. Choose “Face it” to drag its top and bottom too.' : 'Drag the bars on its edges to change the width and height.'; });
+      out.push(tip);
+      out.push(...openings.choices(selected.id));
+      acts.push(line({ text: 'Change style', onclick: () => { styling = { id: selected.id }; renderPart(); panel.scrollTop = 0; } }));
+      const mine = bases[selected.id];
+      if (mine?.type) acts.push(line({ text: 'Add another', onclick: () => { const { at, ...rest } = mine; addTo(mine.wall, styleOf(mine.type), { ...rest, at: at + (rest.width ?? styleOf(mine.type).width) }); } }));
+      acts.push(line({ text: 'Select its wall', onclick: () => select({ kind: 'wall', id: wallId }) }));
+      const mid = (o.span[0] + o.span[1]) / 2;
+      const [n, u] = w.axis === 'x' ? [1, 0] : [0, 1];
+      const cloth = model().items.find((i) => (i.type === 'curtains' || i.type === 'valance') && Math.abs(i.pos[n] - w.at) < 1.4 && Math.abs(i.pos[u] - mid) < 1.5);
+      if (cloth) acts.push(line({ text: `Remove ${cloth.type === 'curtains' ? 'curtains' : 'valance'}`, onclick: () => items.remove(cloth.id) }));
+      acts.push(line({ text: `Remove ${o.type === 'window' ? 'window' : /opening$/i.test(styleOf(o.style)?.name ?? '') || o.type === 'opening' ? 'opening' : 'door'}`, onclick: remove }));
     }
-    if (bases[selected.id]) out.push(el('button', { type: 'button', class: 'line', text: 'Put this one back', onclick: () => { live = null; commit(PLURAL[selected.kind], selected.id, null, 'Put back'); } }));
+    out.push(...trouble(selected));
+    if (bases[selected.id] && !bases[selected.id].type) acts.push(el('button', { type: 'button', class: 'line', text: 'Put this one back', onclick: () => { live = null; commit(PLURAL[selected.kind], selected.id, null, 'Put back'); } }));
+    out.unshift(el('div', { class: 'acts' }, ...acts));
     body.replaceChildren(...out);
     syncFields();
   }
@@ -614,23 +818,31 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   /** What to call a part that is not in the model at the moment. */
   function lostName({ kind, id }, edit) {
-    if (kind !== 'item') return `${kind === 'wall' ? 'Wall' : 'Opening'} “${id}”`;
+    if (kind !== 'item') {
+      const p = lost[PLURAL[kind]].find((q) => q.id === id);
+      const s = styleOf(edit.type);
+      return `${p?.name ?? (s ? cap(/opening$/i.test(s.name) ? s.name : `${s.name} ${s.group === 'Windows' ? 'window' : 'door'}`) : `${kind === 'wall' ? 'Wall' : 'Opening'} “${id}”`)}${edit.removed ? ' · removed' : ''}`;
+    }
     const item = viewer.plain.items.find((i) => i.id === id) ?? viewer.baseModel.items.find((i) => i.id === id);
     const t = item ? itemTitle(item) : catalogEntry(edit.type)?.name ?? `Item “${edit.type ?? id}”`;
     return `${t[0].toUpperCase()}${t.slice(1)}${edit.removed ? ' · removed' : ''}`;
   }
 
+  let lost = { walls: [], openings: [] };
   function renderChanges() {
     const rows = [];
+    const plain = listParts(viewer.plain);
+    const today = listParts(viewer.baseModel);
+    lost = { walls: [...plain.walls, ...today.walls], openings: [...plain.openings, ...today.openings] };
     for (const kind of ['walls', 'openings', 'items']) for (const id of Object.keys(viewer.design.edits[kind])) {
       const part = { kind: { walls: 'wall', openings: 'opening', items: 'item' }[kind], id };
       const edit = viewer.design.edits[kind][id];
-      const added = kind === 'items' && !!edit.type;
+      const added = !!edit.type;
       const known = exists(part);
       const trouble = viewer.report.find((r) => r.kind === part.kind && r.id === id);
       rows.push(el('li', {},
         known ? el('button', { type: 'button', class: 'link', text: `${nameOf(part)}${added ? ' · added' : ''}`, onclick: () => select(part) }) : el('span', { text: lostName(part, edit) }),
-        el('button', { type: 'button', class: 'small', text: added ? 'Remove' : 'Put back', 'aria-label': `${added ? 'Remove' : 'Put back'} ${known ? nameOf(part) : lostName(part, edit)}`, onclick: () => commit(kind, id, null, added ? 'Remove item' : 'Put back') }),
+        el('button', { type: 'button', class: 'small', text: added ? 'Remove' : 'Put back', 'aria-label': `${added ? 'Remove' : 'Put back'} ${known ? nameOf(part) : lostName(part, edit)}`, onclick: () => commit(kind, id, null, added ? (kind === 'items' ? 'Remove item' : 'Remove opening') : 'Put back') }),
         trouble && el('span', { class: 'why', text: trouble.text })));
     }
     const notes = viewer.report.filter((r) => r.kind === 'note').map((r) => el('li', {}, el('span', { class: 'why', text: r.text })));
@@ -640,7 +852,8 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   function sync() {
     parts = { ...listParts(model()), items: listItems(model()) };
-    if (selected && !exists(selected)) selected = null;
+    if (selected && !exists(selected)) { selected = null; styling = null; }
+    if (styling && !exists(styling.wall ? { kind: 'wall', id: styling.wall } : { kind: 'opening', id: styling.id })) styling = null;
     live = null;
     measure();
     if (refs) {
@@ -672,6 +885,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     flush();
     if (drag) endDrag();
     adding = false;
+    styling = clicked = null;
     on = false;
     refs = null;
     selected = hover = null;
@@ -682,7 +896,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   function content(history, close) {
     const picker = el('select', { id: 'edit-part', onchange: (e) => { const [kind, id] = e.target.value.split(':'); select(id ? { kind, id } : null); } });
-    const add = el('button', { type: 'button', class: 'line add', text: '+ Add furniture or landscaping', onclick: () => { select(null, { say: false }); adding = true; renderPart(); panel.scrollTop = 0; refs.body.querySelector('.tabs button[aria-pressed=true]')?.focus({ preventScroll: true }); } });
+    const add = el('button', { type: 'button', class: 'line add', text: '+ Add furniture or landscaping', onclick: () => { select(null, { say: false }); styling = null; adding = true; renderPart(); panel.scrollTop = 0; refs.body.querySelector('.tabs button[aria-pressed=true]')?.focus({ preventScroll: true }); } });
     refs = { add, picker, body: el('div'), changes: el('div'), syncHistory: history.sync };
     return [
       el('div', { class: 'head' }, el('h2', { text: 'Edit' }), ...history.buttons, el('button', { type: 'button', 'aria-label': 'Close edit panel', text: '✕', onclick: close })),
@@ -697,7 +911,10 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   window.addEventListener('pagehide', flush);
   viewer.on((type) => {
-    if (type === 'frame') { if (on) marks.draw(); }
+    if (type === 'frame') {
+      if (!on) return;
+      if (above !== steep()) { above = steep(); redraw(); for (const f of fields) f(); } else marks.draw();
+    }
     else if (!on) return;
     else if (type === 'rebuilt') sync();
     else if (type === 'compare' || type === 'mode') redraw();

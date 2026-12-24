@@ -4,7 +4,7 @@ An interactive Three.js model of the cabin and landscape at 3 E Ponderosa Drive,
 
 ## Open or share it
 
-**`share/3-e-ponderosa-drive.html`** is the whole app in one file (about 0.9 MB). Double-click it, or send it to someone. It needs no server, internet connection or install, only a current desktop or mobile browser with WebGL 2.
+**`share/3-e-ponderosa-drive.html`** is the whole app in one file (about 1 MB). Double-click it, or send it to someone. It needs no server, internet connection or install, only a current desktop or mobile browser with WebGL 2.
 
 The file describes the inside of a private home: room layout, doors, furnishings. Share it with that in mind.
 
@@ -17,7 +17,7 @@ The file describes the inside of a private home: room layout, doors, furnishings
 | Switch mode | Orbit / Walk | `M` |
 | Lift the roof | Lift roof | `L` |
 | Before and after | Today / Design | `B` |
-| Edit | Edit; tap a part, then drag it | arrows 1″, `Shift` + arrows 6″; for items `[` `]` turn, `Delete` removes |
+| Edit | Edit; tap a part, then drag it or its grips | arrows 1″, `Shift` + arrows 6″; `Delete` removes; for items `[` `]` turn |
 | Undo and redo | in the Edit, Remodel and Designs panels | `Ctrl` + `Z`, `Ctrl` + `Shift` + `Z` |
 | Reset | Reset | `R` |
 | Help and accuracy notes | About | `H` |
@@ -47,11 +47,14 @@ New sizes, materials and plants are assumptions, listed in each section of the p
 
 **Edit** lets you change the house directly. Tap a wall, door or window, then drag it, use the arrow keys, or type a length such as `12' 6"`. Dimensions update as you drag, and the model rebuilds when you let go. Dragging anywhere else still moves the camera.
 
-- **Inside walls move**, with everything joined to them. Many can only move a few inches because closets and doors are close by; the panel gives the limit and what sets it. Moving the neighbour first makes room.
-- **Outside walls stay put**, because the roof and foundation rest on them. Their doors and windows can still be moved and resized.
+- **Resize** a door or window by the grips on its edges, or type its width and heights. **Face it** turns the camera to the wall, which also gives grips for the top and sill.
+- **Add** a window or door to any wall: select the wall, then **+ Add a window or door to this wall**. There are 6 window styles and 12 kinds of door and opening, most in several colours. Barn, pocket, folding and open styles are for inside walls.
+- **Remove** any inside wall, door, window or picture with the Remove button or `Delete`. A removed window or door is closed up with matching wall inside and out. A wall takes its doors and fixtures with it, and the panel lists them.
+- **Inside walls move**, with everything joined to them. Many can only move a few inches because closets and doors are close by; the panel gives the limit and what sets it. Moving or removing the neighbour makes room.
+- **Outside walls and the roof stay**, because the rest of the house is drawn to fit them. The short walls around the chimney stay too.
 - **Remodel options keep your edits.** If an option removes something you edited, the panel says so, and the edit returns when the option is off.
 
-Moving a wall here is a visual idea, not an engineering check.
+Moving or removing a wall here is a visual idea, not an engineering check. The app does not know which walls carry load.
 
 ## Furniture and landscaping
 
@@ -60,7 +63,7 @@ Moving a wall here is a visual idea, not an engineering check.
 - Drag an item to move it, or its white handle to turn it. Shift turns by single degrees instead of 15. Dragging lines it up with walls; hold Alt to place it freely.
 - On the keyboard: arrows push it, `[` `]` or `R` turn it, `Delete` removes it.
 - Many items have several finishes, and some can be resized. Pictures, mirrors and televisions slide along walls.
-- The cabin's own furniture, trees and vehicles can be moved or removed too, and put back from the Changes list. Kitchen and bath fixtures, stairs, ceiling fans and lights stay where they are.
+- The cabin's own furniture, trees and vehicles can be moved or removed too, and put back from the Changes list. Kitchen and bath fixtures can be removed but not moved. Stairs, ceiling fans and lights stay.
 - Items block your way when walking, and gather snow or not with the season.
 
 All catalog items are drawn by code in this repository. No third-party models are used, and the sizes are typical ones rather than real products.
@@ -96,10 +99,11 @@ npm run build    # rebuilds share/3-e-ponderosa-drive.html
 |---|---|
 | `model/baseline.json` | The property: walls, openings, roofs, rooms, items, site, colours. No code. |
 | `model/variants/` | Remodel options, as overlays on the baseline. |
-| `model/designs/` | Two sample designs. |
+| `model/designs/` | Three sample designs. |
 | `src/design.js`, `src/viewer/edits.js` | The design format, and how edits change the model. Used by the app, the tests and `check-design`. |
 | `src/viewer/catalog.js`, `src/viewer/items.js`, `src/viewer/extras.js` | The catalog, how items are placed, and how the new ones are drawn. |
-| `src/edit.js`, `src/edit-items.js`, `src/designs.js`, `src/store.js`, `src/share.js` | Edit mode, the Designs panel, saving, links and files. |
+| `src/viewer/openings.js`, `src/viewer/openwalls.js` | Window and door styles, and how walls and openings are removed and added. |
+| `src/edit.js`, `src/edit-openings.js`, `src/edit-items.js`, `src/designs.js`, `src/store.js`, `src/share.js` | Edit mode, the Designs panel, saving, links and files. |
 | `src/viewer/` | Turns model data into geometry; camera, walking and lighting. |
 | `src/ui.js`, `src/remodel.js` | Toolbar and panels. |
 
@@ -127,4 +131,4 @@ The source photos, sketches and the 2020 western-extension proposal are private 
 
 ## Later
 
-Adding or removing walls freely, a built-in AI assistant and accounts are not built.
+Adding new walls, a built-in AI assistant and accounts are not built.

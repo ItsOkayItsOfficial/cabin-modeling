@@ -3,10 +3,14 @@ import { applyVariants } from './viewer/model.js';
 import { resolveOptions } from './viewer/options.js';
 import { applyEdits, baseId } from './viewer/edits.js';
 import { catalogEntry } from './viewer/catalog.js';
+import { endOf, facesOf, styleOf } from './viewer/openings.js';
 
 export const FORMAT = 'cabin-design';
-/** Version 2 added `edits.items`. Designs without items are still written as version 1, so older copies of the app can open them. */
-export const VERSION = 2;
+/**
+ * Version 2 added `edits.items`; version 3 added removing walls and openings, and adding openings. A design is written in
+ * the oldest version that can hold it, so older copies of the app can open it.
+ */
+export const VERSION = 3;
 export const NAME_MAX = 80;
 const NOTES_MAX = 2000;
 export const TEXT_MAX = 1024 * 1024;
@@ -19,6 +23,7 @@ const round = (v) => Math.round(v * 1e4) / 1e4;
 
 const FIELDS = {
   walls: { move: [-60, 60] },
+  added: { at: [-60, 120], width: [0.5, 20], sill: [0, 8], head: [1, 10] },
   openings: { move: [-60, 60], width: [0.5, 20], sill: [0, 8], head: [1, 10] }
 };
 
@@ -45,15 +50,17 @@ export const editCount = (d) => Object.values(d.edits).reduce((n, list) => n + O
 export const isBlank = (d) => !d.options.length && !editCount(d);
 
 const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
+const settled = (o) => sorted(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, sorted(v)])));
 /** Two designs with the same content give the same text, whatever their names. */
-export const contentKey = (d) => JSON.stringify([[...d.options].sort(), sorted(d.edits.walls), sorted(d.edits.openings), sorted(d.edits.items)]);
+export const contentKey = (d) => JSON.stringify([[...d.options].sort(), settled(d.edits.walls), settled(d.edits.openings), settled(d.edits.items)]);
 /** True when nothing but items differs, so the house itself need not be rebuilt. */
 export const sameHouse = (a, b) => contentKey({ ...a, edits: { ...a.edits, items: {} } }) === contentKey({ ...b, edits: { ...b.edits, items: {} } });
 
 /** The object that is stored, shared and exported. */
 export function toFile(d, base) {
   const items = Object.keys(d.edits.items).length > 0;
-  const out = { format: FORMAT, version: items ? 2 : 1, name: d.name };
+  const rebuilt = [...Object.values(d.edits.walls), ...Object.values(d.edits.openings)].some((e) => e.removed || e.type);
+  const out = { format: FORMAT, version: rebuilt ? 3 : items ? 2 : 1, name: d.name };
   if (d.notes) out.notes = d.notes;
   out.baseline = { id: base.id, rev: baselineRev(base) };
   out.options = [...d.options];
@@ -119,10 +126,10 @@ export function readDesign(source, base, defs) {
   const edits = raw.edits ?? {};
   if (!isObject(edits)) errors.push('“edits” should be an object.');
   else {
-    extra(edits, [...Object.keys(FIELDS), 'items'], 'edits: ');
+    extra(edits, ['walls', 'openings', 'items'], 'edits: ');
     if (edits.items !== undefined && raw.version < 2) errors.push('“edits.items” needs "version": 2.');
     const parts = knownParts(base, defs);
-    for (const [kind, fields] of Object.entries(FIELDS)) {
+    for (const kind of ['walls', 'openings']) {
       const list = edits[kind] ?? {};
       if (!isObject(list)) { errors.push(`edits.${kind} should be an object.`); continue; }
       if (Object.keys(list).length > 300) { errors.push(`edits.${kind} has too many entries.`); continue; }
@@ -130,8 +137,12 @@ export function readDesign(source, base, defs) {
         const where = `edits.${kind}.${id.slice(0, 64)}: `;
         if (!okId(id)) { errors.push(`${where}not a valid id.`); continue; }
         if (!isObject(change)) { errors.push(`${where}should be an object.`); continue; }
-        extra(change, Object.keys(fields), where);
+        const added = kind === 'openings' && change.type !== undefined;
+        const fields = added ? FIELDS.added : FIELDS[kind];
+        if ((added || change.removed !== undefined) && raw.version < 3) { errors.push(`${where}${added ? 'adding an opening' : '“removed”'} needs "version": 3.`); continue; }
+        extra(change, [...Object.keys(fields), ...(added ? ['wall', 'type', 'look', 'hinge', 'swing'] : ['removed'])], where);
         const clean = {};
+        if (added) readAdded(id, change, clean, { where, parts, errors, warnings, base, defs });
         for (const [f, [lo, hi]] of Object.entries(fields)) {
           const v = change[f];
           if (v === undefined) continue;
@@ -139,13 +150,39 @@ export function readDesign(source, base, defs) {
           else clean[f] = round(v);
         }
         if (clean.sill !== undefined && clean.head !== undefined && clean.head <= clean.sill) errors.push(`${where}“head” should be above “sill”.`);
+        if (change.removed !== undefined && !added) {
+          if (change.removed !== true) errors.push(`${where}“removed” can only be true.`);
+          else if (Object.keys(clean).length) errors.push(`${where}“removed” cannot be combined with other changes.`);
+          else clean.removed = true;
+        }
         if (Object.keys(clean).length) design.edits[kind][id] = clean;
-        if (!parts[kind].has(id)) warnings.push(`${where}this cabin has no such part. The change is kept, but has no effect.`);
+        if (!added && !parts[kind].has(id)) warnings.push(`${where}this cabin has no such part. The change is kept, but has no effect.`);
       }
     }
     readItems(edits.items ?? {}, design.edits.items, { parts, errors, warnings, extra });
   }
   return { design: errors.length ? null : design, errors, warnings };
+}
+
+/** The words of an added opening; its numbers are read with the others. */
+function readAdded(id, change, clean, { where, parts, errors, warnings, base, defs }) {
+  if (!id.startsWith(NEW)) errors.push(`${where}the id of something new should start with “${NEW}”. For an opening already in the cabin, leave out “type”.`);
+  else if (parts.openings.has(id)) errors.push(`${where}an option already uses this id. Choose another.`);
+  for (const f of ['wall', 'type', 'look', 'hinge', 'swing']) {
+    const v = change[f];
+    if (v === undefined) { if (f === 'wall') errors.push(`${where}needs the “wall” it goes in.`); }
+    else if (!okId(v)) errors.push(`${where}“${f}” is not a valid id.`);
+    else clean[f] = v;
+  }
+  if (change.at === undefined) errors.push(`${where}needs “at”, the middle of the opening along the wall.`);
+  const s = styleOf(clean.type);
+  const wall = [...base.walls, ...defs.flatMap((d) => d.add?.walls ?? [])].find((w) => baseId(w.id) === clean.wall);
+  if (clean.type && !s) warnings.push(`${where}this version of the app has no “${clean.type}” among its windows and doors. It is kept, but not shown.`);
+  if (clean.wall && !wall) warnings.push(`${where}this cabin has no wall “${clean.wall}”. The opening is kept, but not shown.`);
+  if (s && clean.look && !s.looks.some((l) => l.id === clean.look)) warnings.push(`${where}“${s.id}” has no look “${clean.look}”.${s.looks.length ? ` The first one, “${s.looks[0].id}”, is shown.` : ''}`);
+  if (s?.type !== 'window' && s && change.sill !== undefined) warnings.push(`${where}“sill” only affects windows.`);
+  if (wall && clean.hinge && !endOf(wall.axis, clean.hinge)) warnings.push(`${where}“hinge” should be ${wall.axis === 'x' ? '“w” or “e”' : '“s” or “n”'} for this wall.`);
+  if (wall && clean.swing && !facesOf(wall.axis).includes(clean.swing)) warnings.push(`${where}“swing” should be “${facesOf(wall.axis).join('” or “')}” for this wall.`);
 }
 
 function readItems(list, out, { parts, errors, warnings, extra }) {

@@ -118,7 +118,7 @@ export function buildWalls(model, M) {
       const [a0, a1] = o.span;
       const inward = trimFor(lo) === 'trim' ? 1 : -1;
       const slider = o.type === 'slider';
-      const fr = M.c(slider ? '#8d8678' : '#cfc8b4', 0.5);
+      const fr = o.frame ? (o.frame.startsWith('wood:') ? M.get(o.frame) : M.c(o.frame, 0.5)) : M.c(slider ? '#8d8678' : '#cfc8b4', 0.5);
       const fw = slider ? 0.2 : 0.15;
       const c0 = -inward * 0.12;
       const depth = [c0 - 0.1, c0 + 0.1];
@@ -127,10 +127,41 @@ export function buildWalls(model, M) {
       put(fr, a1 - fw, a1, ...depth, zs, zt);
       put(fr, a0, a1, ...depth, zt - fw, zt);
       put(fr, a0, a1, ...depth, zs, zs + fw);
-      const panels = o.panels ?? (o.fixed ? 1 : 2);
+      const panels = o.bay ? Math.max(1, Math.round((a1 - a0) / o.bay)) : o.panels ?? (o.fixed ? 1 : 2);
+      const pw = (a1 - a0) / panels;
       for (let i = 1; i < panels; i++) {
-        const mid = a0 + ((a1 - a0) * i) / panels;
+        const mid = a0 + pw * i;
         put(fr, mid - fw * 0.6, mid + fw * 0.6, ...depth, zs, zt);
+      }
+      const inner = [c0 + inward * 0.1, c0 + inward * 0.16].sort((p, q) => p - q);
+      if (o.slide) put(fr, a0 + pw - 0.12, a0 + pw + 0.12, ...inner, zs + fw, zt - fw);
+      for (const k of o.rails ?? []) {
+        const h = zs + (zt - zs) * k;
+        put(fr, a0 + fw, a1 - fw, ...depth, h - 0.09, h + 0.09);
+        // The lower sash sits in front of the upper one.
+        for (let i = 0; i < panels; i++) {
+          const [p0, p1] = [a0 + pw * i + fw * 0.8, a0 + pw * (i + 1) - fw * 0.8];
+          put(fr, p0, p1, ...inner, h - 0.09, h + 0.09);
+          put(fr, p0, p1, ...inner, zs + fw, zs + fw + 0.18);
+          for (const e of [p0, p1 - 0.14]) put(fr, e, e + 0.14, ...inner, zs + fw, h);
+        }
+      }
+      if (o.sash) for (let i = 0; i < panels; i++) {
+        const [p0, p1] = [a0 + pw * i + fw * 0.8, a0 + pw * (i + 1) - fw * 0.8];
+        for (const e of [p0, p1 - 0.17]) put(fr, e, e + 0.17, ...inner, zs + fw * 0.8, zt - fw * 0.8);
+        for (const h of [zs + fw * 0.8, zt - fw * 0.8 - 0.17]) put(fr, p0, p1, ...inner, h, h + 0.17);
+        const m = M.get('steelDark');
+        const [k0, k1] = [c0 + inward * 0.16, c0 + inward * 0.22].sort((p, q) => p - q);
+        const k = o.crank ? (p0 + p1) / 2 : i % 2 ? p0 + 0.06 : p1 - 0.12;
+        if (o.crank) put(m, k - 0.16, k + 0.16, k0, k1, zs + fw + 0.02, zs + fw + 0.08);
+        else put(m, k, k + 0.06, k0, k1, (zs + zt) / 2 - 0.2, (zs + zt) / 2 + 0.1);
+      }
+      if (o.grid) {
+        const bar = [c0 - 0.045, c0 + 0.045];
+        const rows = Math.max(2, Math.round((zt - zs) / o.grid));
+        const cols = Math.max(2, Math.round(pw / o.grid));
+        for (let k = 1; k < rows; k++) { const h = zs + ((zt - zs) * k) / rows; put(fr, a0 + fw, a1 - fw, ...bar, h - 0.035, h + 0.035); }
+        for (let i = 0; i < panels; i++) for (let k = 1; k < cols; k++) { const a = a0 + pw * i + (pw * k) / cols; put(fr, a - 0.035, a + 0.035, ...bar, zs + fw, zt - fw); }
       }
       const g = M.get(o.frosted ? 'glassFrost' : 'glass');
       put(g, a0 + fw, a1 - fw, c0 - 0.012, c0 + 0.012, zs + fw, zt - fw);
@@ -150,9 +181,16 @@ export function buildWalls(model, M) {
     /** Door leaf in its own frame: hinge at x = 0, extends along +x. */
     const leafGroup = (o, W, H, leaf) => {
       const g = new THREE.Group();
-      const m = M.c(leaf.color ?? 'doorWhite', 0.5);
+      const m = leaf.color?.startsWith('wood:') ? M.get(leaf.color) : M.c(leaf.color ?? 'doorWhite', 0.5);
       const T = 0.14;
-      if (leaf.glazed) {
+      if (leaf.half) {
+        const [st, low] = [0.42, H * 0.46];
+        for (const x of [st / 2, W - st / 2]) box(g, m, st, H, T, x, 0, 0);
+        box(g, m, W - 2 * st, st, T, W / 2, H - st, 0);
+        box(g, m, W - 2 * st, low, T * 0.55, W / 2, 0, 0);
+        for (const [h, y] of [[0.6, 0], [0.45, low - 0.45]]) box(g, m, W - 2 * st, h, T, W / 2, y, 0);
+        box(g, M.get('glass'), W - 2 * st, H - st - low, 0.03, W / 2, low, 0);
+      } else if (leaf.glazed) {
         const st = 0.36;
         for (const x of [st / 2, W - st / 2]) box(g, m, st, H, T, x, 0, 0);
         box(g, m, W - 2 * st, st, T, W / 2, H - st, 0);
@@ -160,7 +198,7 @@ export function buildWalls(model, M) {
         box(g, M.get('glass'), W - 2 * st, H - st - 0.8, 0.03, W / 2, 0.8, 0);
         for (let k = 1; k < 5; k++) box(g, m, W - 2 * st, 0.07, T * 0.7, W / 2, 0.8 + ((H - st - 0.8) * k) / 5, 0);
         box(g, m, 0.07, H - st - 0.8, T * 0.7, W / 2, 0.8, 0);
-      } else if (/greigeDoor|doorMaroon/.test(leaf.color)) {
+      } else if (leaf.flush || /greigeDoor|doorMaroon/.test(leaf.color)) {
         box(g, m, W, H, T, W / 2, 0, 0);
       } else {
         box(g, m, W, H, T * 0.55, W / 2, 0, 0);
@@ -173,7 +211,7 @@ export function buildWalls(model, M) {
           box(g, m, W - 2 * st, st * 1.5, T * 0.3, W / 2, 0, z);
         }
       }
-      const hw = M.get(leaf.color === 'doorWhite' || !leaf.color ? 'steelDark' : 'iron');
+      const hw = M.get(leaf.hardware ?? (leaf.color === 'doorWhite' || !leaf.color ? 'steelDark' : 'iron'));
       for (const s of [-1, 1]) {
         box(g, hw, 0.16, 0.2, 0.04, W - 0.24, 3.0, s * (T / 2 + 0.01));
         box(g, hw, 0.42, 0.06, 0.05, W - 0.4, 3.07, s * (T / 2 + 0.12), { r: 0.02 });
@@ -202,7 +240,7 @@ export function buildWalls(model, M) {
       const da = Math.cos(ang) * along;
       const dc = Math.sin(ang) * sw;
       const [dx, dy] = ew ? [da, dc] : [dc, da];
-      const off = sw * (half - 0.09);
+      const off = leaf.mid ? 0 : sw * (half - 0.09);
       g.position.set(ew ? h : at + off, zs + 0.02, ew ? -(at + off) : -h);
       g.rotation.y = Math.atan2(dy, dx);
       group.add(g);
@@ -215,7 +253,7 @@ export function buildWalls(model, M) {
       const W = o.span[1] - o.span[0] + 0.3;
       const p0 = park === 'lo' ? o.span[0] - W + 0.05 : o.span[1] - 0.05;
       const j = (a, b) => [sg > 0 ? half + a : -half - b, sg > 0 ? half + b : -half - a];
-      const wood = M.get(color ?? 'wood:#7a4e2e');
+      const wood = !color || color.startsWith('wood:') ? M.get(color ?? 'wood:#7a4e2e') : M.c(color, 0.55);
       const iron = M.get('iron');
       put(wood, p0, p0 + W, ...j(0.14, 0.26), zs + 0.06, zt + 0.1);
       for (const [h0, h1] of [[0.06, 0.6], [3.1, 3.6], [zt - zs - 0.42, zt - zs + 0.1]]) put(wood, p0, p0 + W, ...j(0.26, 0.31), zs + h0, zs + h1);
@@ -224,6 +262,18 @@ export function buildWalls(model, M) {
       for (const a of [p0 + 0.4, p0 + W - 0.55]) put(iron, a, a + 0.15, ...j(0.16, 0.34), zt - 0.4, zt + 0.72);
       const k = park === 'lo' ? p0 + W - 0.3 : p0 + 0.22;
       put(iron, k, k + 0.08, ...j(0.36, 0.42), zs + 2.7, zs + 3.7);
+    };
+
+    /** Pocket door, drawn open with its edge and pull just showing. */
+    const pocketDoor = (o, zs, zt) => {
+      const { into, color } = o.pocket;
+      const m = color.startsWith('wood:') ? M.get(color) : M.c(color, 0.5);
+      const show = 0.34;
+      const [a0, a1] = into === 'lo' ? [o.span[0], o.span[0] + show] : [o.span[1] - show, o.span[1]];
+      put(m, a0, a1, -0.065, 0.065, zs + 0.03, zt - 0.04);
+      const k = into === 'lo' ? a1 - 0.17 : a0 + 0.07;
+      for (const s of [-1, 1]) put(M.get('steelDark'), k, k + 0.1, s > 0 ? 0.065 : -0.075, s > 0 ? 0.075 : -0.065, zs + 2.95, zs + 3.35);
+      put(M.c('#2b2622', 0.9), o.span[0], o.span[1], -0.05, 0.05, zt - 0.03, zt - 0.005);
     };
 
     const door = (o, zs, zt) => {
@@ -252,10 +302,10 @@ export function buildWalls(model, M) {
 
     const bifold = (o, zs, zt) => {
       const [a0, a1] = o.span;
-      const n = o.panels ?? 2;
+      const n = o.panels || (o.panels === 0 && a1 - a0 > 3.5 ? 4 : 2);
       const pw = (a1 - a0 - 0.14) / n;
       const wood = !o.color;
-      const m = wood ? M.get('maple') : M.c(o.color, 0.5);
+      const m = wood ? M.get('maple') : o.color.startsWith('wood:') ? M.get(o.color) : M.c(o.color, 0.5);
       const jm = wood ? M.c('#4a2817', 0.6) : M.c('greige', 0.6);
       put(jm, a0, a0 + 0.06, -half, half, zs, zt);
       put(jm, a1 - 0.06, a1, -half, half, zs, zt);
@@ -311,6 +361,7 @@ export function buildWalls(model, M) {
       else if (o.type === 'bifold') bifold(o, zs, zt);
       else if (o.type === 'garageDoor') garageDoor(o, zs, zt);
       if (o.barn) barnDoor(o, zs, zt);
+      if (o.pocket) pocketDoor(o, zs, zt);
       if (o.lined) lining(o, zs, zt);
       // Hinged doors and the deck slider can be walked through; windows, bifolds and shut bays cannot.
       const passable = ['door', 'opening', 'slider'].includes(o.type) || o.state === 'open';

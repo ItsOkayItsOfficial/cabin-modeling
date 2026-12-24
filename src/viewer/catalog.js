@@ -102,8 +102,12 @@ const GROUND = new Set(['snowyCedar', 'stump', 'spikyPlant', 'bareTree', 'shrub'
 const WALL = new Set(['frame', 'tv', 'zither', 'star']);
 const REMOVABLE = new Set(['bucket', 'stocking', 'garland', 'stringOrnaments', 'duck', 'counterItems', 'sign', 'wreath', 'sunflower', 'plaque', 'birdhouse', 'trayFeeder']);
 
-/** What an item allows: `move` ('any', 'ground', 'wall' or null) and `remove`. */
+/** Parts of the building rather than things in it. They come and go with the door or roof they serve. */
+const PARTS = new Set(['landing', 'brickStep', 'porchRoof', 'entrySoffit', 'post']);
+
+/** What an item allows: `move` ('any', 'ground', 'wall' or null) and `remove`. `built` marks fixtures: they can go, but not move. */
 export function itemRules(item) {
   const move = WALL.has(item.type) ? 'wall' : GROUND.has(item.type) ? 'ground' : MOVABLE.has(item.type) || item.added ? 'any' : null;
-  return { move, remove: !!move || REMOVABLE.has(item.type) };
+  const built = !move && !REMOVABLE.has(item.type);
+  return { move, built, remove: !built || !PARTS.has(item.type) };
 }

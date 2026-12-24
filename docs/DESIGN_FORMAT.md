@@ -2,7 +2,7 @@
 
 A design is a small JSON file listing what differs from the cabin as built. It never contains the cabin itself, so nothing in it can change `model/baseline.json`. The app saves, shares and opens designs in this format, and a person or an AI can write one directly.
 
-[model/designs/bright-living-room.cabin.json](../model/designs/bright-living-room.cabin.json) changes the house, and [model/designs/fire-circle.cabin.json](../model/designs/fire-circle.cabin.json) changes furniture and landscaping. Both were written by hand.
+[model/designs/bright-living-room.cabin.json](../model/designs/bright-living-room.cabin.json) changes the house, [model/designs/garden-bedroom.cabin.json](../model/designs/garden-bedroom.cabin.json) removes a wall and adds doors, and [model/designs/fire-circle.cabin.json](../model/designs/fire-circle.cabin.json) changes furniture and landscaping. All were written by hand.
 
 ## Write one
 
@@ -14,12 +14,16 @@ A design is a small JSON file listing what differs from the cabin as built. It n
 ```json
 {
   "format": "cabin-design",
-  "version": 2,
+  "version": 3,
   "name": "Deeper closet",
   "options": ["ceiling-living-open", "skylight-living"],
   "edits": {
-    "walls": { "mas_closet": { "move": -3 } },
-    "openings": { "win_picture": { "width": 10, "sill": 1.5 } },
+    "walls": { "mas_closet": { "move": -3 }, "kit_s": { "removed": true } },
+    "openings": {
+      "win_picture": { "width": 10, "sill": 1.5 },
+      "win_pbath": { "removed": true },
+      "new_window": { "wall": "ext_w", "type": "casement", "at": 14, "width": 3 }
+    },
     "items": {
       "sofa": { "removed": true },
       "new_sofa": { "type": "sofa", "pos": [9, 20], "facing": 0, "look": "forest" },
@@ -34,13 +38,13 @@ A design is a small JSON file listing what differs from the cabin as built. It n
 | Field | | Meaning |
 |---|---|---|
 | `format` | required | Always `"cabin-design"`. |
-| `version` | required | `2`, or `1` for a design without `edits.items`. |
+| `version` | required | `3`. Use `2` if nothing in `walls` or `openings` is removed or added, `1` if there is no `edits.items` either. `3` is always accepted. |
 | `name` | optional | Up to 80 characters. |
 | `notes` | optional | Up to 2,000 characters, shown as plain text. |
 | `baseline` | optional | `{id, rev}` of the house model the design was made for. The app writes it. Leave it out when writing by hand. |
 | `options` | optional | Ids of Remodel options, in the order they were chosen. |
-| `edits.walls` | optional | `{wallId: {move}}` |
-| `edits.openings` | optional | `{openingId: {move, width, sill, head}}`; give only what changes. |
+| `edits.walls` | optional | `{wallId: {move}}`, or `{wallId: {"removed": true}}` for an inside wall. |
+| `edits.openings` | optional | `{openingId: {move, width, sill, head}}`; give only what changes. Or `{openingId: {"removed": true}}`. New ones: see [Adding a window or door](#adding-a-window-or-door). |
 | `edits.items` | optional | Furniture and landscaping, by item id. See [Items](#items). |
 
 All lengths are decimal feet.
@@ -48,6 +52,29 @@ All lengths are decimal feet.
 - `move` is measured from where the part stands with the same options and no edits. Positive is north or east, negative south or west.
 - `width` is the new clear width, not a difference. `sill` and `head` are the new heights of the bottom and top above the floor. `sill` only affects windows.
 - When a wall moves, everything joined to it follows, so an opening in a joined wall needs no edit of its own.
+
+## Adding a window or door
+
+Give `edits.openings` an id of your choice starting with `new_`. `--ids` lists the styles, their usual sizes and limits, and where each wall runs.
+
+| Field | | Meaning |
+|---|---|---|
+| `wall` | required | Id of the wall it goes in, inside or outside. |
+| `type` | required | A style, such as `casement` or `french`. Some are for inside walls only. |
+| `at` | required | Its centre along the wall: the x coordinate for a wall running east-west, y for one running north-south. |
+| `width`, `sill`, `head` | optional | As above. The style's usual size if left out. |
+| `look` | optional | One of the style's looks. The first is used if left out. |
+| `hinge` | optional | The end of the opening with the hinges, or the way a barn or pocket door slides: `n`, `s`, `e` or `w`. |
+| `swing` | optional | The side of the wall it opens towards, or that a barn door hangs on: `n`, `s`, `e` or `w`. |
+
+It takes the nearest free stretch of wall, so it can end up narrower or some way along when partitions or other openings are close. The message says so. To change one later, edit these same fields.
+
+## Removing
+
+- A removed wall takes its doors, its pictures and what is fixed to it: a toilet, a vanity, a shower. Kitchen units and furniture stay. A note lists what went.
+- Two walls built back to back count as one and go together.
+- A removed window or door leaves plain wall, with siding outside.
+- Edits to something in a removed wall are kept, and return with the wall.
 
 ## Items
 
@@ -71,7 +98,7 @@ All lengths are decimal feet.
 - Entries marked `wall` are put against the nearest wall face. Entries marked `ground` need open ground.
 - Rooms' `floors` and walls in `model/baseline.json` give the coordinates to aim for.
 - Moving furniture carries what stands on it. Removing it removes that too.
-- Kitchen and bath fixtures, stairs, ceiling fans and lights cannot be moved or removed. Remodel options change some of them.
+- Kitchen and bath fixtures can be removed but not moved. Stairs, ceiling fans and lights stay. Remodel options change some of them.
 - An item put into a wall is moved out of it, and the message says how far. Items in each other's way, or in a doorway, are allowed and noted.
 
 ## Errors and warnings
@@ -82,14 +109,14 @@ All lengths are decimal feet.
 
 - an option or part id this cabin does not have;
 - an option that clashes with another, or waits for one that is off;
-- a catalog entry, look or size this version of the app does not have;
+- a catalog entry, window or door style, look or size this version of the app does not have;
 - a wall, opening or item that an option removes. The edit returns when that option is turned off;
 - a wall that cannot go as far as asked. It goes as far as it can, and the message says what stops it;
 - a `baseline` that differs from the current model.
 
 ## What can change
 
-Inside walls can move. Outside walls stay put, because the roof and foundation rest on them, but their doors and windows can be moved and resized. A wall stops:
+Inside walls can be moved and removed. Outside walls stay, because the roof and foundation rest on them, and so do the short walls around the chimney. Every door and window can be moved, resized and removed, and new ones can go in inside and outside walls. A moving wall stops:
 
 - 1½ ft short of the next parallel wall, or 1 ft before the far end of a wall it joins;
 - where a door in a joined wall has no more space to shift;
@@ -107,4 +134,4 @@ These are visual studies. The format does not know which walls carry load.
 
 ## Changing the format
 
-`src/design.js` reads, checks and applies designs for both the app and the checker. Version 2 added `edits.items`; designs without items are still written as version 1, so older copies of the app can open them. Raise `VERSION` when older apps could not read a file correctly, and keep reading older versions. Catalog entries live in `src/viewer/catalog.js`; saved designs name them, so an entry or look may be redrawn but not renamed or removed.
+`src/design.js` reads, checks and applies designs for both the app and the checker. Version 2 added `edits.items`; version 3 added removed walls and openings, and new openings. The app writes the lowest version that fits, so older copies of the app can open designs that do not use the newer parts. Raise `VERSION` when older apps could not read a file correctly, and keep reading older versions. Catalog entries live in `src/viewer/catalog.js`, and window and door styles in `src/viewer/openings.js`; saved designs name them, so an entry or look may be redrawn but not renamed or removed.

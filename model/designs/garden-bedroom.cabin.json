@@ -1,0 +1,16 @@
+{
+  "format": "cabin-design",
+  "version": 3,
+  "name": "Garden bedroom",
+  "notes": "French doors from the primary bedroom to the garden, in place of its west window. The wall to the living room is gone, and the guest bedroom gets a barn door.",
+  "edits": {
+    "walls": { "liv_s": { "removed": true } },
+    "openings": {
+      "win_master_w": { "removed": true },
+      "new_garden_doors": { "wall": "ext_w", "type": "french", "at": 8.3, "width": 5.5, "look": "maroon" },
+      "door_guest": { "removed": true },
+      "new_barn_door": { "wall": "hall_s", "type": "barn", "at": 25.3, "width": 2.5, "swing": "s", "hinge": "e", "look": "wood" }
+    },
+    "items": { "armchair_1": { "pos": [13.4, 11.6], "facing": 265 } }
+  }
+}

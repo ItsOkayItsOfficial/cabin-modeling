@@ -110,6 +110,17 @@ export const leaves = (g, base, n, R, x, y, z, seed, up = 0.7) => {
 };
 export const snowCap = (g, M, w, d, x, y, z) => { const b = box(g, M.get('snowTop'), w, 0.26, d, x, y, z, { r: 0.12 }); b.userData.snow = true; };
 
+/** Glass at the end of a shower or tub whose end wall has been taken out. `openEnds` holds -1 and/or 1, for its left and right. */
+const endPanels = (g, i, M, top) => {
+  const [w, d] = i.size;
+  for (const e of i.openEnds ?? []) {
+    const x = e * (w / 2 - 0.05);
+    box(g, M.get('glass'), 0.04, top - 0.2, d - 0.1, x, 0.1, 0);
+    for (const y of [0, top - 0.1]) box(g, M.get('steel'), 0.1, 0.1, d, x, y, 0);
+    for (const z of [-d / 2 + 0.05, d / 2 - 0.05]) box(g, M.get('steel'), 0.1, top, 0.1, x, 0, z);
+  }
+};
+
 export const BUILDERS = {
   // ---------- soft seating ----------
   sofa(g, i, M) {
@@ -773,6 +784,7 @@ export const BUILDERS = {
     const s = M.get('steel');
     for (const q of [-1, 1]) box(g, wh, 0.12, 7.95, 2.45, q * (w / 2 + 0.1), 0, -d / 2 + 1.23);
     box(g, wh, w + 0.3, 1.75, 2.4, 0, 6.2, -d / 2 + 1.2);
+    if (i.backed) box(g, wh, w + 0.32, 7.95, 0.08, 0, 0, -d / 2 - 0.03);
     for (const q of [-1, 1]) shaker(g, M, wh, w / 2, 1.3, (q * w) / 4, 6.22, -d / 2 + 2.42, { pull: q < 0 ? 'r' : 'l' });
     box(g, M.get('steelDark'), w - 0.1, 5.7, d - 0.35, 0, 0.08, -0.17);
     // Side-by-side doors; the narrower freezer door (viewer's left) carries the dispenser.
@@ -850,6 +862,7 @@ export const BUILDERS = {
     box(g, p, w, 1.35, 0.22, 0, 0, d / 2 - 0.11, { r: 0.05 }); box(g, p, w, 1.35, 0.2, 0, 0, -d / 2 + 0.1); for (const s of [-1, 1]) box(g, p, 0.25, 1.35, d, s * (w / 2 - 0.12), 0, 0);
     box(g, p, w, 0.4, d, 0, 0, 0);
     for (const [ww, x, z, ry] of [[w, 0, -d / 2 + 0.02, 0], [d, -w / 2 + 0.02, 0, PI / 2], [d, w / 2 - 0.02, 0, -PI / 2]]) plane(g, M.c('#ecebe6', 0.3), ww, 5.2, x, 3.95, z, { ry });
+    endPanels(g, i, M, 6.55);
     if (!i.curtain) return;
     tube(g, M.get('chrome'), [[-w / 2, 6.6, d / 2], [w / 2, 6.6, d / 2]], 0.04);
     const geo = new THREE.PlaneGeometry(w - 0.1, 6.2, 90, 1);
@@ -869,6 +882,7 @@ export const BUILDERS = {
     box(g, p, w, 0.45, d, 0, 0, 0, { r: 0.04 });
     for (const [ww, x, z, ry] of [[w, 0, -d / 2 + 0.03, 0], [d, -w / 2 + 0.03, 0, PI / 2], [d, w / 2 - 0.03, 0, -PI / 2]]) plane(g, p, ww, 6.6, x, 3.7, z, { ry });
     for (const s of [-1, 1]) box(g, p, 0.35, 7.0, 0.3, s * (w / 2 - 0.17), 0, d / 2 - 0.12, { r: 0.06 });
+    endPanels(g, i, M, 7);
     box(g, M.get('glassShower'), w - 0.7, 5.6, 0.04, 0, 0.55, d / 2 - 0.1);
     for (const y of [0.45, 6.1]) box(g, M.get('chrome'), w - 0.65, 0.08, 0.1, 0, y, d / 2 - 0.1);
     for (const s of [-1, 0, 1]) box(g, M.get('chrome'), 0.07, 5.7, 0.09, s * (w / 2 - 0.36), 0.5, d / 2 - 0.1);
@@ -890,6 +904,7 @@ export const BUILDERS = {
       back(-w / 2, c - ww / 2, 0, top); back(c + ww / 2, w / 2, 0, top);
       back(c - ww / 2, c + ww / 2, 0, sill); back(c - ww / 2, c + ww / 2, head, top);
     } else back(-w / 2, w / 2, 0, top);
+    endPanels(g, i, M, 7);
     const gw = w * 0.55;
     box(g, M.get('glass'), gw, 6.2, 0.04, -w / 2 + gw / 2, 0.38, d / 2 - 0.17);
     box(g, chrome, 0.06, 6.2, 0.08, -w / 2 + gw, 0.38, d / 2 - 0.17);

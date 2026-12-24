@@ -147,7 +147,7 @@ export function riders(model, item, edits = {}) {
   const a = rad(item.facing ?? 180);
   const size = item.size ?? extents({ ...item, facing: 0 }).map((v) => v * 2);
   return model.items.filter((i) => {
-    if (i === item || edits[i.id] || HUNG.has(i.type) || i.ceiling || !((i.z ?? 0) > 0.5 || i.type === 'cushion') || !itemRules(i).remove) return false;
+    if (i === item || edits[i.id] || HUNG.has(i.type) || i.ceiling || !((i.z ?? 0) > 0.5 || i.type === 'cushion') || itemRules(i).built) return false;
     const [dx, dy] = [i.pos[0] - item.pos[0], i.pos[1] - item.pos[1]];
     return Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= size[0] / 2 + 0.1 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= size[1] / 2 + 0.1;
   });
@@ -174,7 +174,7 @@ export function applyItems(model, edits, missing, names, taken) {
     } else if (!item) { tell(id, 'held', missing('items', id)); continue; }
     const rules = itemRules(item);
     if (e.removed) {
-      if (!rules.remove) { tell(id, 'held', `${the(item)} is built in, so it stays.`); continue; }
+      if (!rules.remove) { tell(id, 'held', `${the(item)} is part of the building, so it stays.`); continue; }
       const gone = new Set([item, ...riders(model, item, edits)]);
       model.items = model.items.filter((i) => !gone.has(i));
       continue;
@@ -229,7 +229,7 @@ export function itemNotes(model, changed) {
   const out = new Set();
   const mine = new Set(changed);
   const boxOf = (i) => { const e = extents(i); return [[i.pos[0] - e[0], i.pos[0] + e[0]], [i.pos[1] - e[1], i.pos[1] + e[1]]]; };
-  const bulky = (i) => !HUNG.has(i.type) && !FLAT.has(i.type) && !i.ceiling && !SEATS.has(i.type) && itemRules(i).remove && !((i.z ?? 0) > 0.5);
+  const bulky = (i) => !HUNG.has(i.type) && !FLAT.has(i.type) && !i.ceiling && !SEATS.has(i.type) && !itemRules(i).built && !((i.z ?? 0) > 0.5);
   for (const item of changed) {
     const box = boxOf(item);
     for (const w of model.walls) {

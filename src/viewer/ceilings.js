@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Batch } from './kit.js';
+import { finishAt } from './edits.js';
 import { CURB, roofUnderside, skylightRoof } from './roof.js';
 
 const inside = ([a, b, c, d], x, y) => x >= a && x <= c && y >= b && y <= d;
@@ -148,6 +149,16 @@ export function buildCeilings(model, M) {
     return finishes.get(room);
   };
 
+  /** The paint above a wall is that of the wall below it, which is not always the room's: a cut end, a stretch of another room. */
+  const above = (c, dx, dy) => {
+    const [x, y] = [dx ? (dx < 0 ? xs[c.i] : xs[c.i + 1]) + dx * 0.03 : c.x, dy ? (dy < 0 ? ys[c.j] : ys[c.j + 1]) + dy * 0.03 : c.y];
+    const w = model.walls.find((q) => (q.axis === 'x' ? Math.abs(y - q.at) <= q.t / 2 && x >= q.span[0] && x <= q.span[1] : Math.abs(x - q.at) <= q.t / 2 && y >= q.span[0] && y <= q.span[1]));
+    if (!w) return finish(c.room);
+    const flat = (w.axis === 'x') === !!dy;
+    const f = flat ? finishAt(w, -(dx || dy), w.axis === 'x' ? x : y) : w.endFinish;
+    return /^wall/.test(f ?? '') ? M.get(f) : finish(c.room);
+  };
+
   // Horizontal ceilings, merged into strips along x.
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const c = at(i, j);
@@ -191,14 +202,13 @@ export function buildCeilings(model, M) {
     const under = roofAt(c.x, c.y);
     const u = (x, y) => [x, y, under(x, y) - 0.03];
     if (!c.lit) B.quad(c.kind === 'open' ? deck : flatMat, u(x0, y1), u(x1, y1), u(x1, y0), u(x0, y0));
-    const w = finish(c.room);
     const lo = (x, y) => [x, y, Z - 0.02];
     // Set in slightly so the lining never shares a plane with the back of an existing gable.
     const [xa, xb] = [x0 + 0.01, x1 - 0.01];
-    if (!tall(at(c.i - 1, c.j))) B.quad(w, lo(xa, y0), lo(xa, y1), u(xa, y1), u(xa, y0));
-    if (!tall(at(c.i + 1, c.j))) B.quad(w, lo(xb, y1), lo(xb, y0), u(xb, y0), u(xb, y1));
-    if (!tall(at(c.i, c.j - 1))) B.quad(w, lo(x1, y0), lo(x0, y0), u(x0, y0), u(x1, y0));
-    if (!tall(at(c.i, c.j + 1))) B.quad(w, lo(x0, y1), lo(x1, y1), u(x1, y1), u(x0, y1));
+    if (!tall(at(c.i - 1, c.j))) B.quad(above(c, -1, 0), lo(xa, y0), lo(xa, y1), u(xa, y1), u(xa, y0));
+    if (!tall(at(c.i + 1, c.j))) B.quad(above(c, 1, 0), lo(xb, y1), lo(xb, y0), u(xb, y0), u(xb, y1));
+    if (!tall(at(c.i, c.j - 1))) B.quad(above(c, 0, -1), lo(x1, y0), lo(x0, y0), u(x0, y0), u(x1, y0));
+    if (!tall(at(c.i, c.j + 1))) B.quad(above(c, 0, 1), lo(x0, y1), lo(x1, y1), u(x1, y1), u(x0, y1));
   }
 
   // Skylight wells: a painted shaft down to a level ceiling, or just the depth of the roof under a sloped one.

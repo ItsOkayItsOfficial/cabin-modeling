@@ -9,7 +9,8 @@ import { encodeDesign } from '../src/share.js';
 import { ceilingOptions } from '../src/viewer/options.js';
 import { CATALOG, itemRules } from '../src/viewer/catalog.js';
 import { listItems } from '../src/viewer/items.js';
-import { findOpening, listParts, openingLimits } from '../src/viewer/edits.js';
+import { findOpening, listParts, openingLimits, wallPieces } from '../src/viewer/edits.js';
+import { STYLES } from '../src/viewer/openings.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const base = read('../model/baseline.json');
@@ -43,17 +44,24 @@ if (ids) {
   console.log('Lengths in feet. `move` is measured from where the part is with these options but no edits; + is north or east.\n\nOPTIONS');
   for (const d of defs) console.log(`  ${d.id.padEnd(26)} ${d.name}${d.choice ? `  [one of: ${d.choice}]` : ''}${d.needs?.length ? `  [needs: ${[].concat(d.needs).join(', ')}]` : ''}`);
   const parts = listParts(model);
-  console.log('\nWALLS (allowed move)');
+  console.log('\nWALLS (allowed move; where it runs, for `at` of a new window or door). Walls marked fixed cannot be moved or removed');
   for (const p of parts.walls) {
-    if (p.fixed) { console.log(`  ${p.id.padEnd(16)} fixed            ${p.name}`); continue; }
+    const run = wallPieces(model, p.id);
+    const along = `${run[0].axis} ${ft(Math.min(...run.map((w) => w.span[0])))} to ${ft(Math.max(...run.map((w) => w.span[1])))}`.padEnd(20);
+    if (p.fixed) { console.log(`  ${p.id.padEnd(16)} fixed            ${along} ${p.name}`); continue; }
     const { lo, hi } = wallReach(base, defs, design, p.id);
-    console.log(`  ${p.id.padEnd(16)} ${`${ft(lo.at)} to ${ft(hi.at)}`.padEnd(16)} ${p.name}`);
+    console.log(`  ${p.id.padEnd(16)} ${`${ft(lo.at)} to ${ft(hi.at)}`.padEnd(16)} ${along} ${p.name}`);
   }
   console.log('\nOPENINGS (as it stands; the span it can use along the wall)');
   for (const p of parts.openings) {
     const { opening: o } = findOpening(model, p.id);
     const l = openingLimits(model, p.id);
     console.log(`  ${p.id.padEnd(16)} ${`${o.type} ${ft(o.span[1] - o.span[0])} wide, sill ${ft(o.sill)}, head ${ft(o.head)}, at ${ft(o.span[0])}-${ft(o.span[1])} in ${ft(l.lo)}-${ft(l.hi)}`.padEnd(82)} ${p.name}`);
+  }
+  console.log('\nWINDOWS AND DOORS TO ADD (usual width, sill and head; width limits)');
+  for (const s of STYLES) {
+    const extra = [s.where === 'inside' && 'inside walls only', s.hinge && 'hinge', s.swing && 'swing', s.looks.length && `looks: ${s.looks.map((l) => l.id).join(', ')}`].filter(Boolean);
+    console.log(`  ${s.id.padEnd(16)} ${`${ft(s.width)} (${s.wide.join('-')}), ${ft(s.sill)} to ${ft(s.head)}`.padEnd(32)} ${s.name}${extra.length ? `  [${extra.join('; ')}]` : ''}`);
   }
   console.log('\nITEMS ALREADY THERE (centre, facing, height; can be moved or removed unless noted)');
   for (const p of listItems(model)) {

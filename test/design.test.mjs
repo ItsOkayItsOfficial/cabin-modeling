@@ -5,7 +5,8 @@ import { applyDesign, contentKey, emptyDesign, readDesign, toFile, wallReach } f
 import { decodeDesign, designInAddress, encodeDesign, shareLink } from '../src/share.js';
 import { DesignStore } from '../src/store.js';
 import { ceilingOptions } from '../src/viewer/options.js';
-import { findOpening, listParts } from '../src/viewer/edits.js';
+import { findOpening, fixedReason, listParts } from '../src/viewer/edits.js';
+import { STYLES } from '../src/viewer/openings.js';
 import { CATALOG, catalogEntry } from '../src/viewer/catalog.js';
 import { listItems } from '../src/viewer/items.js';
 import { parseFt } from '../src/viewer/length.js';
@@ -216,12 +217,12 @@ test('an item in a room that an option adds waits for that option', () => {
   assert.match(off.report[0].text, /Western extension/);
 });
 
-test('what is built in cannot be moved, and the design says so', () => {
-  const movable = new Set(listItems(build().model).map((p) => p.id));
-  const fixed = base.items.find((i) => i.ceiling && !movable.has(i.id));
-  const { model, report } = items({ [fixed.id]: { removed: true } });
-  assert.ok(item(model, fixed.id));
-  assert.ok(report.some((r) => r.id === fixed.id && r.level !== 'note'));
+test('fixtures can be taken out but not moved, and steps stay with their door', () => {
+  assert.equal(item(items({ toilet_1: { removed: true } }).model, 'toilet_1'), undefined);
+  const moved = items({ toilet_1: { pos: [20, 5] }, west_step: { removed: true } });
+  assert.deepEqual(item(moved.model, 'toilet_1').pos, base.items.find((i) => i.id === 'toilet_1').pos);
+  assert.ok(item(moved.model, 'west_step'));
+  assert.deepEqual(moved.report.filter((r) => r.level === 'held').map((r) => r.id).sort(), ['toilet_1', 'west_step']);
 });
 
 test('every catalog item can be placed with any options', () => {
@@ -249,4 +250,97 @@ test('designs with items are version 2, others stay readable by older apps', asy
   const later = file({ new_1: { type: 'pizza-oven', pos: [1, -9] } });
   assert.ok(later.design.edits.items.new_1 && later.warnings.length === 1);
   assert.doesNotThrow(() => applyDesign(base, defs, later.design));
+});
+
+const sound = (model, tag) => {
+  for (const w of model.walls) {
+    let end = w.span[0];
+    for (const o of [...(w.openings ?? [])].sort((a, b) => a.span[0] - b.span[0])) {
+      assert.ok(o.span[0] >= end - 0.02 && o.span[1] <= w.span[1] + 0.02 && o.head > o.sill, `${tag} ${w.id}:${o.id}`);
+      end = o.span[1];
+    }
+  }
+  for (const i of model.items) assert.ok(i.pos.every(Number.isFinite), `${tag} ${i.id}`);
+};
+
+test('every inside wall and every opening can be removed, and no outside wall', () => {
+  for (const options of [[], ['extension']]) {
+    const parts = listParts(build({ options }).model);
+    for (const { id } of parts.walls) {
+      const { model, report } = build({ options, edits: { walls: { [id]: { removed: true } } } });
+      const fixed = fixedReason(parts.walls.find((p) => p.id === id).wall ?? wall(build({ options }).model, id));
+      assert.equal(!wall(model, id), !fixed, id);
+      assert.equal(report.some((r) => r.level === 'held'), !!fixed, id);
+      sound(model, id);
+    }
+    for (const { id } of parts.openings) {
+      const { model, report } = build({ options, edits: { openings: { [id]: { removed: true } } } });
+      assert.equal(findOpening(model, id), null, id);
+      assert.deepEqual(report.filter((r) => r.level !== 'note'), [], id);
+    }
+  }
+});
+
+test('what hangs on or is fixed to a removed wall goes with it, and furniture stays', () => {
+  const { model, report } = build({ edits: { walls: { pbath_e: { removed: true } } } });
+  const gone = base.items.filter((i) => !item(model, i.id)).map((i) => i.type);
+  assert.ok(gone.includes('toilet') && gone.includes('vanity'));
+  assert.ok(!gone.some((t) => /bed|dresser|chair/i.test(t)), gone.join());
+  assert.match(report.find((r) => r.id === 'withwall').text, /toilet/);
+});
+
+test('every style fits an inside wall, and outside walls refuse the inside ones', () => {
+  for (const s of STYLES) {
+    const add = (on, at) => build({ edits: { openings: { new_1: { wall: on, type: s.id, at } } } });
+    const inner = add('liv_s', 5);
+    assert.deepEqual(inner.report.filter((r) => r.level === 'held'), [], s.id);
+    assert.equal(findOpening(inner.model, 'new_1').opening.type, s.type);
+    assert.equal(!!findOpening(add('ext_n', 24.5).model, 'new_1'), s.where !== 'inside', s.id);
+  }
+});
+
+test('an added opening goes where asked, keeps clear of others and leaves with its wall', () => {
+  const put = { wall: 'ext_w', type: 'casement', at: 14, width: 3, sill: 2, head: 6 };
+  const { model } = build({ edits: { openings: { new_1: put } } });
+  const { opening } = findOpening(model, 'new_1');
+  near((opening.span[0] + opening.span[1]) / 2, 14, 0.6);
+  near(opening.sill, 2);
+  const crowd = build({ edits: { openings: { new_1: { ...put, at: 8 } } } });
+  assert.equal(crowd.report[0].level, 'partial');
+  sound(crowd.model, 'crowd');
+  const gone = build({ edits: { walls: { liv_s: { removed: true } }, openings: { new_1: { wall: 'liv_s', type: 'cased', at: 5 } } } });
+  assert.match(gone.report.find((r) => r.id === 'new_1').text, /comes back with the wall/);
+});
+
+test('removing and adding combine with any options', () => {
+  let seed = 23;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const any = (list) => list[Math.floor(rnd() * list.length)];
+  for (let k = 0; k < 150; k++) {
+    const options = defs.filter(() => rnd() < 0.2).map((d) => d.id);
+    const parts = listParts(build({ options }).model);
+    const edits = { walls: {}, openings: {} };
+    for (let i = 0; i < 3; i++) edits.walls[any(parts.walls).id] = rnd() < 0.5 ? { removed: true } : { move: (rnd() - 0.5) * 6 };
+    for (let i = 0; i < 2; i++) edits.openings[any(parts.openings).id] = { removed: true };
+    for (let i = 0; i < 4; i++) edits.openings[`new_${i}`] = { wall: any(parts.walls).id, type: any(STYLES).id, at: rnd() * 60 - 20 };
+    const { model, report } = build({ options, edits });
+    sound(model, k);
+    for (let i = 0; i < 4; i++) assert.ok(findOpening(model, `new_${i}`) || report.some((r) => r.id === `new_${i}` && r.level === 'held'), `${k} new_${i} was dropped without a word`);
+  }
+});
+
+test('removals and new openings are version 3, checked, and survive a link', async () => {
+  const d = design({ edits: { walls: { liv_s: { removed: true } }, openings: { win_pbath: { removed: true }, new_1: { wall: 'ext_w', type: 'casement', at: 14, look: 'black' } } } });
+  assert.equal(toFile(d, base).version, 3);
+  assert.equal(toFile(design({ edits: { walls: { kit_s: { move: 1 } } } }), base).version, 1);
+  const got = readDesign(await decodeDesign(await encodeDesign(d, base)), base, defs);
+  assert.equal(contentKey(got.design), contentKey(d));
+  const file = (edits, version = 3) => readDesign({ format: 'cabin-design', version, edits }, base, defs);
+  for (const openings of [{ new_1: { type: 'panel', at: 3 } }, { new_1: { wall: 'liv_s', type: 'panel' } }, { new_1: { wall: 'liv_s', at: 3 } }, { win_pbath: { wall: 'ext_s', type: 'panel', at: 3 } }, { win_pbath: { removed: true, width: 3 } }, { new_1: { wall: 'liv_s', type: 'panel', at: 1e9 } }]) assert.equal(file({ openings }).design, null, JSON.stringify(openings));
+  assert.equal(file({ walls: { liv_s: { removed: true, move: 1 } } }).design, null);
+  assert.equal(file({ walls: { liv_s: { removed: true } } }, 2).design, null);
+  assert.equal(file({ openings: { new_1: { wall: 'liv_s', type: 'panel', at: 3, hinge: 'up' } } }).warnings.length, 1);
+  const later = file({ openings: { new_1: { wall: 'liv_s', type: 'porthole', at: 5 } } });
+  assert.ok(later.design && later.warnings.length === 1);
+  assert.match(applyDesign(base, defs, later.design).report[0].text, /porthole/);
 });

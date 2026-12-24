@@ -17,6 +17,8 @@ const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-wes
 const pointName = (a) => POINTS[Math.round(turned(a) / 45) % 8];
 
 /** `at(x, y)` gives the ray through a screen point. `live` is the item as it is being dragged, or null. */
+const COVERS = new Set(['curtains', 'valance', 'doorLeaf']);
+
 export function itemTools(viewer, { marks, at, commit, announce }) {
   const v = new THREE.Vector3();
   const model = () => viewer.designed;
@@ -57,7 +59,8 @@ export function itemTools(viewer, { marks, at, commit, announce }) {
     let best = null;
     const near = new THREE.Raycaster(ray.origin, ray.direction, 0.02, Math.min(reach, 400));
     for (const r of viewer.content.registry) {
-      if (!r.obj.visible || !itemRules(r.item).remove) continue;
+      // Curtains and door leaves would hide the window or door they belong to: those are picked instead.
+      if (!r.obj.visible || !itemRules(r.item).remove || COVERS.has(r.item.type)) continue;
       const key = r.obj.matrixWorld.elements.join();
       if (r.key !== key) Object.assign(r, { key, world: new THREE.Box3().setFromPoints(box(r.item.id)) });
       if (!ray.intersectBox(r.world, v) || v.distanceTo(ray.origin) > (best?.d ?? reach)) continue;

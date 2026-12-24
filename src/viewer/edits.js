@@ -4,17 +4,19 @@
  */
 import { formatFt } from './length.js';
 import { applyItems, covers, itemNotes } from './items.js';
+import { addOpening, closeOpening, countNames, coveredWindows, removeWall } from './openwalls.js';
+import { styleOf } from './openings.js';
 
-const PLAIN = new Set(['siding', 'garageDrywall', 'studs']);
+export const PLAIN = new Set(['siding', 'garageDrywall', 'studs']);
 const JOIN = 0.35; // how far apart two wall ends can be and still count as joined
 const EPS = 0.004;
 const REST = 'the end of the wall it joins';
 export const CLEAR = 1.5; // least clear distance a moved wall leaves to the next wall
-const CORNER = 0.2; // least wall left between an opening and a corner
-const BETWEEN = 0.4; // least wall left between two openings
+export const CORNER = 0.2; // least wall left between an opening and a corner
+export const BETWEEN = 0.4; // least wall left between two openings
 
 const WIDTHS = { window: [1, 12], door: [2, 6], opening: [2, 16], bifold: [1.5, 8], slider: [4, 12], garageDoor: [7, 20] };
-const KIND = { window: 'Window', door: 'Door', opening: 'Doorway', bifold: 'Closet door', slider: 'Sliding door', garageDoor: 'Garage door' };
+export const KIND = { window: 'Window', door: 'Door', opening: 'Doorway', bifold: 'Closet door', slider: 'Sliding door', garageDoor: 'Garage door' };
 
 /** Plan footprints (width, depth in feet) for items that carry no `size`. */
 export const FOOTPRINT = {
@@ -41,7 +43,7 @@ const listFor = (w, side) => {
   const flip = PLAIN.has(lo) && !PLAIN.has(hi);
   return { key: side < 0 ? (flip ? 'byOut' : 'by') : flip ? 'by' : 'byN', base: side < 0 ? lo : hi };
 };
-const finishAt = (w, side, a) => {
+export const finishAt = (w, side, a) => {
   const { key, base } = listFor(w, side);
   return w[key]?.find(([p, q]) => a >= p && a <= q)?.[2] ?? base;
 };
@@ -83,7 +85,7 @@ const NAMES = {
   closet_m1: 'Closet door · Primary closet, south', closet_m2: 'Closet door · Primary closet, north', closet_hall: 'Closet door · Hall closet', pbath_n: 'Wall · Primary bath, north side'
 };
 
-const compass = (w) => {
+export const compass = (w) => {
   const names = w.axis === 'x' ? ['south', 'north'] : ['west', 'east'];
   const [lo, hi] = w.axis === 'x' ? [w.faces.s, w.faces.n] : [w.faces.w, w.faces.e];
   return names[lo === 'siding' || (PLAIN.has(lo) && hi !== 'siding') ? 0 : 1];
@@ -101,11 +103,17 @@ export function wallName(model, w) {
 
 export function openingName(model, w, o) {
   if (NAMES[o.id]) return NAMES[o.id];
+  const kind = o.style ? styleName(o) : KIND[o.type] ?? 'Opening';
   const [a, b] = [roomsBeside(model, w, -1, o.span)[0], roomsBeside(model, w, 1, o.span)[0]];
-  if (o.type === 'window') return `Window · ${a === 'outside' ? b : a}, ${compass(w)}`;
+  if (o.type === 'window') return `${o.style ? kind : 'Window'} · ${a === 'outside' ? b : a}, ${compass(w)}`;
   if (o.type === 'garageDoor') return `Garage door · ${o.span[0] < 50 ? 'west' : 'east'}`;
-  return `${KIND[o.type] ?? 'Opening'} · ${a} / ${b}`;
+  return `${kind} · ${a} / ${b}`;
 }
+
+const styleName = (o) => {
+  const { name, group } = styleOf(o.style);
+  return /opening$/i.test(name) ? name : `${name} ${group === 'Windows' ? 'window' : 'door'}`;
+};
 
 /** Everything that can be selected, with unique names. */
 export function listParts(model) {
@@ -131,7 +139,7 @@ export function listParts(model) {
 // ---------- limits ----------
 export function fixedReason(w) {
   if (/^x_flue_/.test(w.id)) return 'This wall boxes in the chimney, so it stays put.';
-  if (isExterior(w)) return 'Outside walls stay put, because the roof and foundation are drawn to fit them. Their windows and doors can be changed.';
+  if (isExterior(w)) return 'Outside walls stay put, because the roof and foundation are drawn to fit them. Their windows and doors can be moved, resized, added and removed.';
   return null;
 }
 
@@ -151,9 +159,9 @@ export const findOpening = (model, id) => {
 
 const crossing = (w, q) => q.axis !== w.axis;
 /** Walls that end `e` of `w` runs into. */
-const atEnd = (model, w, e) => model.walls.filter((q) => crossing(w, q) && Math.abs(q.at - w.span[e]) <= q.t / 2 + JOIN && w.at > q.span[0] - JOIN && w.at < q.span[1] + JOIN);
+export const atEnd = (model, w, e) => model.walls.filter((q) => crossing(w, q) && Math.abs(q.at - w.span[e]) <= q.t / 2 + JOIN && w.at > q.span[0] - JOIN && w.at < q.span[1] + JOIN);
 /** Walls whose end meets `w`, as [wall, end]. */
-const meeting = (model, w) => model.walls.flatMap((q) => (crossing(w, q) && q.at > w.span[0] - JOIN && q.at < w.span[1] + JOIN ? [0, 1].filter((f) => Math.abs(q.span[f] - w.at) <= w.t / 2 + JOIN).map((f) => [q, f]) : []));
+export const meeting = (model, w) => model.walls.flatMap((q) => (crossing(w, q) && q.at > w.span[0] - JOIN && q.at < w.span[1] + JOIN ? [0, 1].filter((f) => Math.abs(q.span[f] - w.at) <= w.t / 2 + JOIN).map((f) => [q, f]) : []));
 
 function pieceLimits(model, w, group) {
   let lo = -60, hi = 60, whyLo = '', whyHi = '';
@@ -230,6 +238,25 @@ export function wallLimits(model, id) {
   }));
 }
 
+/** What an opening in `w` has to keep clear of, besides other openings: `{span, gap, why}` along the wall. */
+export function obstacles(model, w) {
+  const out = [];
+  for (const q of model.walls) {
+    if (q === w) continue;
+    if (!crossing(w, q)) {
+      // Two walls back to back: a hole in one would show the other.
+      if (Math.abs(q.at - w.at) < 0.5 && overlap(q.span, w.span) > 0.1) out.push({ span: [Math.max(q.span[0], w.span[0]), Math.min(q.span[1], w.span[1])], gap: CORNER, why: 'another wall built against this one' });
+      continue;
+    }
+    const near = [0, 1].some((f) => Math.abs(q.span[f] - w.at) <= w.t / 2 + JOIN) || (w.at > q.span[0] && w.at < q.span[1]);
+    if (near && q.at >= w.span[0] - JOIN && q.at <= w.span[1] + JOIN) out.push({ span: [q.at - q.t / 2, q.at + q.t / 2], gap: CORNER, why: 'the corner' });
+  }
+  const b = model.chimney?.breast;
+  const [n, u] = [N(w), U(w)];
+  if (b && w.at > b[n] - 1 && w.at < b[n + 2] + 1 && overlap([b[u], b[u + 2]], w.span) > 0.1) out.push({ span: [b[u], b[u + 2]], gap: CORNER, why: 'the chimney' });
+  return out;
+}
+
 /** The stretch of wall an opening can use, and the sizes it can have. */
 export function openingLimits(model, id) {
   const hit = findOpening(model, id);
@@ -242,24 +269,21 @@ export function openingLimits(model, id) {
   const mid = (o.span[0] + o.span[1]) / 2;
   below(w.span[0], CORNER, 'the corner');
   above(w.span[1], CORNER, 'the corner');
-  for (const q of model.walls) {
-    if (!crossing(w, q) || q === w) continue;
-    const near = [0, 1].some((f) => Math.abs(q.span[f] - w.at) <= w.t / 2 + JOIN) || (w.at > q.span[0] && w.at < q.span[1]);
-    if (!near || q.at < w.span[0] - JOIN || q.at > w.span[1] + JOIN) continue;
-    if (q.at < mid) below(q.at + q.t / 2, CORNER, 'the corner');
-    else above(q.at - q.t / 2, CORNER, 'the corner');
+  for (const { span, gap, why } of obstacles(model, w)) {
+    if ((span[0] + span[1]) / 2 < mid) below(span[1], gap, why);
+    else above(span[0], gap, why);
   }
   for (const p of w.openings) if (p !== o) {
     if (p.span[1] <= mid) below(p.span[1], BETWEEN, 'the next opening');
     else if (p.span[0] >= mid) above(p.span[0], BETWEEN, 'the next opening');
   }
-  const [wmin, wmax] = WIDTHS[o.type] ?? [1, 16];
+  const [wmin, wmax] = o.wide ?? WIDTHS[o.type] ?? [1, 16];
   const width = o.span[1] - o.span[0];
   const tallest = Math.max(o.head, (o.type === 'garageDoor' || w.top ? (w.top ?? 0) - (w.floorZ ?? model.floorZ) - 0.9 : 0), model.ceilingHeight - 0.5);
   const window = o.type === 'window';
   return {
     lo, hi, whyLo, whyHi,
-    width: [Math.min(width, wmin), Math.max(width, Math.min(wmax, hi - lo))],
+    width: [o.added ? wmin : Math.min(width, wmin), Math.max(width, Math.min(wmax, hi - lo))],
     sill: window ? [Math.min(o.sill, 0.3), null] : null,
     head: [window ? null : Math.min(o.head, 6), window && !isExterior(w) ? model.ceilingHeight - 0.5 : Math.min(tallest, Math.max(o.head, 7.5))],
     minHeight: Math.min(1, o.head - o.sill)
@@ -544,18 +568,43 @@ export function wantedOpening(o, edit) {
   return { span: [mid - w / 2, mid + w / 2], sill: o.type === 'window' ? edit.sill ?? o.sill : o.sill, head: edit.head ?? o.head };
 }
 
+/** Carries out every `removed`. `inGone` holds the openings that went with a wall, `withWall` the items that did. */
+function takeOut(model, edits, missing, report) {
+  const inGone = new Set();
+  const withWall = [];
+  for (const [id, e] of Object.entries(edits.openings ?? {})) if (e.removed) {
+    const hit = findOpening(model, id);
+    if (hit) closeOpening(model, id);
+    else report.push({ kind: 'opening', id, level: 'held', text: missing('openings', id) });
+  }
+  for (const [id, e] of Object.entries(edits.walls ?? {})) if (e.removed) {
+    const pieces = wallPieces(model, id);
+    const out = removeWall(model, id);
+    if (out) {
+      out.lost.forEach((o) => inGone.add(o));
+      withWall.push(...out.down);
+    } else if (!pieces.length && !inGone.has(`wall:${id}`)) report.push({ kind: 'wall', id, level: 'held', text: missing('walls', id) });
+    else if (pieces.length) report.push({ kind: 'wall', id, level: 'held', text: fixedReason(pieces[0]) });
+    for (const p of pieces) inGone.add(`wall:${baseId(p.id)}`);
+  }
+  return { inGone, withWall };
+}
+
 /**
- * Applies `{walls: {id: {move}}, openings: {id: {move, width, sill, head}}, items: {id: …}}` to a merged model, in place. Edits can
+ * Applies `{walls: {id: {move} | {removed}}, openings: {id: {move, width, sill, head} | {removed} | {wall, type, at, …}}, items: {id: …}}` to a merged model, in place. Edits can
  * make room for each other, so they advance in rounds until nothing moves. Returns what could not be done in full.
  */
 export function applyEdits(model, edits = {}, missing = () => 'It is not part of this design at the moment.') {
   const report = [];
-  const walls = Object.entries(edits.walls ?? {}).map(([id, e]) => ({ id, left: e.move, asked: e.move }));
-  const openings = Object.entries(edits.openings ?? {}).map(([id, e]) => ({ id, edit: e, want: findOpening(model, id) && wantedOpening(findOpening(model, id).opening, e) }));
-  const taken = new Set();
-  const names = new Map(model.items.map((i) => [i.id, i]));
-  const centres = new Map(model.walls.flatMap((w) => w.openings ?? []).map((o) => [o.id, (o.span[0] + o.span[1]) / 2]));
   const views = new Map(model.rooms.map((r) => [r.id, r.spawn ? viewAhead(model, r.spawn.pos, r.spawn.facing) : 0]));
+  const names = new Map(model.items.map((i) => [i.id, i]));
+  const taken = new Set();
+  const { inGone, withWall } = takeOut(model, edits, missing, report);
+  for (const i of withWall) taken.add(i.id);
+  const changes = Object.entries(edits.openings ?? {}).filter(([, e]) => !e.removed);
+  const walls = Object.entries(edits.walls ?? {}).filter(([, e]) => !e.removed).map(([id, e]) => ({ id, left: e.move, asked: e.move }));
+  const openings = changes.filter(([id, e]) => !e.type && !inGone.has(id)).map(([id, e]) => ({ id, edit: e, want: findOpening(model, id) && wantedOpening(findOpening(model, id).opening, e) }));
+  const centres = new Map(model.walls.flatMap((w) => w.openings ?? []).map((o) => [o.id, (o.span[0] + o.span[1]) / 2]));
   for (let round = 0; round < 12; round++) {
     let moved = false;
     for (const w of walls) {
@@ -586,7 +635,7 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
   }
   for (const w of model.walls) delete w.capped;
   for (const w of walls) {
-    if (!wallPieces(model, w.id).length) report.push({ kind: 'wall', id: w.id, level: 'held', text: missing('walls', w.id) });
+    if (!wallPieces(model, w.id).length) report.push({ kind: 'wall', id: w.id, level: 'held', text: inGone.has(`wall:${w.id}`) ? 'It was removed together with the wall built against it.' : missing('walls', w.id) });
     else if (w.fixed) report.push({ kind: 'wall', id: w.id, level: 'held', text: w.fixed });
     else if (Math.abs(w.left) >= EPS * 3) {
       report.push({ kind: 'wall', id: w.id, level: 'partial', got: w.asked - w.left, why: w.why, text: `Moved ${formatFt(Math.abs(w.asked - w.left))} of ${formatFt(Math.abs(w.asked))}. It is stopped by ${w.why || 'the next wall'}.` });
@@ -602,6 +651,15 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
     if (Math.abs(c.sill - o.want.sill) > 0.03 || Math.abs(c.head - o.want.head) > 0.03) off.push(`from ${formatFt(c.sill)} to ${formatFt(c.head)} above the floor`);
     if (off.length) report.push({ kind: 'opening', id: o.id, level: 'partial', text: `Fitted to the space there is: ${off.join(', ')}.` });
   }
+  for (const [id, e] of changes.filter(([, c]) => c.type).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (inGone.has(`wall:${e.wall}`) && !model.walls.some((w) => baseId(w.id) === e.wall)) inGone.add(id);
+    else if (!model.walls.some((w) => baseId(w.id) === e.wall)) report.push({ kind: 'opening', id, level: 'held', text: missing('walls', e.wall) });
+    else {
+      const r = addOpening(model, id, e, taken);
+      if (r) report.push(r);
+    }
+  }
+  for (const id of inGone) if (edits.openings?.[id] && !edits.openings[id].removed) report.push({ kind: 'opening', id, level: 'held', text: 'The wall it is in has been removed. It comes back with the wall.' });
   const pushed = [];
   for (const w of model.walls) for (const o of w.openings ?? []) {
     if (!edits.openings?.[o.id] && Math.abs((o.span[0] + o.span[1]) / 2 - centres.get(o.id)) > 0.04) pushed.push(o);
@@ -617,8 +675,12 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
   const items = applyItems(model, edits.items ?? {}, missing, names, taken);
   report.push(...items.report);
   restand(model, views, items.changed);
-  if (taken.size) report.push({ kind: 'note', id: 'pictures', level: 'note', text: `${taken.size} ${taken.size > 1 ? 'things' : 'thing'} on the wall taken down to make way for an opening.` });
-  if (walls.length || openings.length) for (const text of clashes(model, names, new Set(items.changed))) report.push({ kind: 'note', id: 'items', level: 'note', text });
+  const went = withWall.filter((i) => taken.has(i.id));
+  if (went.length) report.push({ kind: 'note', id: 'withwall', level: 'note', text: `Taken out with the wall: ${countNames(went)}.` });
+  const hung = taken.size - went.length;
+  if (hung) report.push({ kind: 'note', id: 'pictures', level: 'note', text: `${hung} ${hung > 1 ? 'things' : 'thing'} on the wall taken down to make way for an opening.` });
+  for (const text of coveredWindows(model)) report.push({ kind: 'note', id: 'items', level: 'note', text });
+  if (walls.length || changes.length) for (const text of clashes(model, names, new Set(items.changed))) report.push({ kind: 'note', id: 'items', level: 'note', text });
   for (const text of itemNotes(model, items.changed)) report.push({ kind: 'note', id: 'items', level: 'note', text });
   return report;
 }
