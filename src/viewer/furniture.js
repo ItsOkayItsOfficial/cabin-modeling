@@ -35,6 +35,16 @@ function drape(g, mat, rx, rz, top, drop, square = 0) {
   m.castShadow = m.receiveShadow = true;
   g.add(m);
 }
+function leafMesh(g, mat, p, n) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((p.length / 3) * 2), 2));
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = m.receiveShadow = true;
+  g.add(m);
+  return m;
+}
 const books = (g, M, x0, x1, y, z, seed, h = 0.75) => {
   const r = mulberry32(seed);
   const col = ['#5b2b22', '#2c3f52', '#7a6a4a', '#3b4a38', '#a3937a', '#6f2030', '#20262c', '#b8a888'];
@@ -558,6 +568,155 @@ export const BUILDERS = {
     shaker(g, M, m, 1.45, 2.46, -0.87, 0.36, z);
     box(g, M.get('iron'), 0.55, 0.05, 0.05, -0.87, 2.68, z + 0.16);
     box(g, M.c('#8f9896', 0.5), 1.5, 0.05, 1.0, -0.9, 3.01, 0.5, { r: 0.02 });
+    if (i.bar) {
+      box(g, m, w - 0.35, 0.62, 0.3, 0.17, 3.0, d / 2 - 2.0);
+      box(g, M.get('quartz'), w, 0.13, 1.3, 0, 3.6, d / 2 - 2.35, { r: 0.025 });
+    }
+  },
+  /** Island: drawers and doors on the +z side, seating overhang on the other. */
+  island(g, i, M) {
+    const [w, d] = i.size;
+    const m = M.c(i.color ?? '#3d5254', 0.55);
+    const over = 1.0;
+    const depth = d - over;
+    const z0 = d / 2 - depth / 2;
+    box(g, M.c('#4a4a46', 0.9), w - 0.3, 0.33, depth - 0.3, 0, 0, z0);
+    box(g, m, w - 0.12, 2.55, depth - 0.1, 0, 0.33, z0);
+    box(g, M.get(i.top ?? 'wood:#a5713f'), w + 0.1, 0.16, d + 0.05, 0, 2.88, 0, { r: 0.025 });
+    const n = Math.max(2, Math.round(w / 1.7));
+    const q = (w - 0.2) / n;
+    for (let k = 0; k < n; k++) {
+      const x = -w / 2 + 0.1 + q * (k + 0.5);
+      if (k === n - 1) for (const [y, h] of [[0.36, 0.95], [1.33, 0.75], [2.1, 0.72]]) shaker(g, M, m, q, h, x, y, d / 2 - 0.05, { pull: 'h' });
+      else shaker(g, M, m, q, 2.46, x, 0.36, d / 2 - 0.05, { pull: k % 2 ? 'r' : 'l', top: true });
+    }
+    lathe(g, M.c('#d8d2c2', 0.4), [[0, 0], [0.3, 0], [0.55, 0.3], [0.52, 0.3], [0.28, 0.05], [0, 0.05]], 0.4, 3.04, 0.1, { seg: 24 });
+    for (const [x, z] of [[0.25, 0.1], [0.5, 0.25], [0.5, -0.05]]) sph(g, M.c('#8c9a3a', 0.5), 0.15, x, 3.24, z);
+  },
+  pendant(g, i, M) {
+    const h = i.hang ?? 2.4;
+    cyl(g, M.get('iron'), 0.18, 0.18, 0.08, 0, -0.08, 0, { seg: 16 });
+    cyl(g, M.get('iron'), 0.018, 0.018, h - 0.6, 0, -h + 0.6, 0, { seg: 6, cast: false });
+    lathe(g, M.c('#26292a', 0.45, 0.4), [[0.06, 0.7], [0.1, 0.55], [0.42, 0.2], [0.5, 0], [0.47, 0], [0.38, 0.2], [0.08, 0.5]], 0, -h, 0, { seg: 28, cast: false });
+    sph(g, M.get('glow'), 0.15, 0, -h + 0.14, 0, { cast: false });
+  },
+  openShelf(g, i, M) {
+    const [w, d] = i.size;
+    const r = mulberry32(4);
+    for (const y of [0, 1.25]) {
+      box(g, M.get('wood:#a5713f'), w, 0.12, d, 0, y, 0);
+      for (const s of [-1, 1]) box(g, M.get('iron'), 0.06, 0.5, 0.06, s * (w / 2 - 0.4), y - 0.42, -d / 2 + 0.05);
+      for (let x = -w / 2 + 0.45; x < w / 2 - 0.3; x += 0.62 + r() * 0.3) {
+        const c = M.c(['#e6e3d8', '#5e7a78', '#c9b48c', '#8a5a44'][Math.floor(r() * 4)], 0.4);
+        if (r() < 0.5) for (let k = 0; k < 4; k++) cyl(g, c, 0.27, 0.16, 0.08, x, y + 0.12 + k * 0.085, 0, { seg: 16 });
+        else cyl(g, c, 0.17, 0.14, 0.42 + r() * 0.25, x, y + 0.12, 0, { seg: 16 });
+      }
+    }
+  },
+  /** Lean-to roof over the deck. Local +z points away from the house; y = 0 is grade. */
+  porchRoof(g, i, M) {
+    const [w, d] = i.size;
+    const { hi, lo, beamAt } = i;
+    const L = Math.hypot(d, hi - lo);
+    const a = Math.atan2(hi - lo, d);
+    const mid = (hi + lo) / 2;
+    const under = (z) => mid - (z / d) * (hi - lo);
+    box(g, M.get('roof'), w, 0.1, L, 0, mid + 0.16, 0, { rx: a });
+    box(g, M.get('roofBoards'), w - 0.1, 0.14, L - 0.05, 0, mid, 0, { rx: a });
+    const s = box(g, M.get('snowTop'), w + 0.1, 0.42, L, 0, mid + 0.25, 0, { rx: a, r: 0.16 });
+    s.userData.snow = true;
+    const t = M.c('trim', 0.7);
+    for (const k of [-1, 1]) box(g, t, 0.14, 0.62, L, k * (w / 2), mid - 0.34, 0, { rx: a });
+    box(g, t, w + 0.14, 0.62, 0.14, 0, lo - 0.36, d / 2);
+    for (let x = -w / 2 + 1.1; x < w / 2 - 0.4; x += 1.95) box(g, M.get('rafter'), 0.16, 0.5, L - 0.1, x, mid - 0.5, 0, { rx: a });
+    box(g, M.get('rafter'), w - 0.3, 0.75, 0.4, 0, under(beamAt) - 1.2, beamAt);
+  },
+  firePit(g, i, M) {
+    const r = mulberry32(12);
+    const cols = ['#7d7a73', '#928b7e', '#6a6965', '#a09885'];
+    for (let c = 0; c < 3; c++) for (let k = 0; k < 14; k++) {
+      const a = ((k + (c % 2) / 2) / 14) * PI * 2;
+      box(g, M.c(cols[Math.floor(r() * 4)], 0.95), 0.9 + r() * 0.08, 0.44, 0.6, Math.sin(a) * 2, -0.12 + c * 0.45, Math.cos(a) * 2, { ry: a, r: 0.08 });
+    }
+    cyl(g, M.c('#191614', 1), 1.72, 1.72, 0.05, 0, 0.45, 0, { seg: 24 });
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * PI * 2; tube(g, M.get('barkDark'), [[Math.cos(a) * 1.1, 0.55, Math.sin(a) * 1.1], [0, 1.25, 0]], 0.15, { seg: 7 }); }
+    for (let k = 0; k < 9; k++) {
+      const a = r() * 6.28;
+      const q = r() * 0.6;
+      const h = 0.7 + r() * 0.9;
+      lathe(g, M.get('flame'), [[0, 0], [0.24, 0.2], [0.17, h * 0.5], [0, h]], Math.cos(a) * q, 0.65, Math.sin(a) * q, { seg: 7, cast: false });
+    }
+  },
+  adirondack(g, i, M) {
+    const m = M.get('wood:#8a6a48');
+    for (let k = 0; k < 5; k++) box(g, m, 0.36, 2.5, 0.08, (k - 2) * 0.39, 0.7, -0.75, { rx: -0.4 });
+    for (let k = 0; k < 5; k++) box(g, m, 1.9, 0.08, 0.33, 0, 1.28 - k * 0.07, 0.75 - k * 0.36);
+    for (const s of [-1, 1]) {
+      box(g, m, 0.5, 0.08, 2.3, s * 1.12, 1.95, -0.05);
+      box(g, m, 0.12, 2.35, 0.36, s * 1.05, -0.4, 0.85);
+      box(g, m, 0.12, 2.35, 0.3, s * 1.05, -0.4, -0.75);
+    }
+    snowCap(g, M, 1.7, 1.4, 0, 1.3, 0.1);
+  },
+  /** Low native shrub: a shell of small leaves that shades as one soft clump. */
+  shrub(g, i, M) {
+    const r = mulberry32(i.seed ?? 3);
+    const s = i.s ?? 1;
+    const p = [];
+    const n = [];
+    for (let k = 0; k < 520; k++) {
+      const a = r() * PI * 2;
+      const u = r();
+      const q = 0.62 + r() * 0.42;
+      const v = new THREE.Vector3(Math.cos(a) * Math.sqrt(1 - u * u), u, Math.sin(a) * Math.sqrt(1 - u * u));
+      const c = v.clone().multiply(new THREE.Vector3(1.55 * s * q, 1.7 * s * q, 1.45 * s * q));
+      const l = 0.1 + r() * 0.13;
+      for (let j = 0; j < 3; j++) { p.push(c.x + (r() - 0.5) * l * 2.6, c.y - 0.2 + (r() - 0.5) * l * 2.6, c.z + (r() - 0.5) * l * 2.6); n.push(v.x, v.y + 0.35, v.z); }
+    }
+    leafMesh(g, M.get('leafShrub'), p, n);
+    sph(g, M.c('#3a3b2a', 1), 0.8 * s, 0, 0, 0, { s: [1.45, 1.35, 1.35] });
+    snowCap(g, M, 1.9 * s, 1.7 * s, 0, 1.2 * s, 0);
+  },
+  grassClump(g, i, M) {
+    const r = mulberry32(i.seed ?? 5);
+    const p = [];
+    const n = [];
+    for (let k = 0; k < 110; k++) {
+      const a = r() * PI * 2;
+      const h = (1.5 + r() * 1.4) * (i.s ?? 1);
+      const o = 0.3 + r() * 1.0;
+      const w = 0.035;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      p.push(c * 0.2 - s * w, -0.3, s * 0.2 + c * w, c * 0.2 + s * w, -0.3, s * 0.2 - c * w, c * o, h, s * o);
+      for (let j = 0; j < 3; j++) n.push(c * 0.5, 0.8, s * 0.5);
+    }
+    leafMesh(g, M.get('grassTuft'), p, n);
+  },
+  /** Quaking aspen. Leaves only show while there is no snow. */
+  aspen(g, i, M) {
+    const r = mulberry32(i.seed ?? 8);
+    const h = i.h;
+    const m = M.c('#d9d6c8', 0.85);
+    tube(g, m, [[0, -0.5, 0], [0.15, h * 0.4, 0.1], [0.05, h * 0.95, 0]], 0.2 + h * 0.008, { seg: 9, n: 12 });
+    for (let k = 0; k < 9; k++) box(g, M.c('#2d2a26', 0.95), 0.32, 0.08, 0.1, 0.05 + k * 0.01, 1 + (k * h) / 16, 0.24, { cast: false });
+    const p = [];
+    const n = [];
+    for (let k = 0; k < 13; k++) {
+      const t = 0.38 + (k / 13) * 0.56;
+      const a = k * 2.4;
+      const L = (1 - t) * h * 0.28 + 1.1;
+      const e = [Math.cos(a) * L, t * h + L * 0.75, Math.sin(a) * L];
+      tube(g, m, [[0.08, t * h, 0.04], e], 0.05, { seg: 4 });
+      for (let q = 0; q < 95; q++) {
+        const f = 0.35 + r() * 0.75;
+        const v = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(2.6);
+        const c = [e[0] * f + v.x, t * h + (e[1] - t * h) * f + v.y, e[2] * f + v.z];
+        const d = new THREE.Vector3(c[0], 1.2, c[2]).normalize();
+        for (let j = 0; j < 3; j++) { p.push(c[0] + (r() - 0.5) * 0.55, c[1] + (r() - 0.5) * 0.55, c[2] + (r() - 0.5) * 0.55); n.push(d.x, d.y, d.z); }
+      }
+    }
+    leafMesh(g, M.get('leafAspen'), p, n).userData.dry = true;
   },
   upperRun(g, i, M) {
     const [w, d, h] = i.size;

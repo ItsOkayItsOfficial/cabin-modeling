@@ -127,8 +127,9 @@ export function buildWalls(model, M) {
       put(fr, a1 - fw, a1, ...depth, zs, zt);
       put(fr, a0, a1, ...depth, zt - fw, zt);
       put(fr, a0, a1, ...depth, zs, zs + fw);
-      if (!o.fixed) {
-        const mid = (a0 + a1) / 2;
+      const panels = o.panels ?? (o.fixed ? 1 : 2);
+      for (let i = 1; i < panels; i++) {
+        const mid = a0 + ((a1 - a0) * i) / panels;
         put(fr, mid - fw * 0.6, mid + fw * 0.6, ...depth, zs, zt);
       }
       const g = M.get(o.frosted ? 'glassFrost' : 'glass');

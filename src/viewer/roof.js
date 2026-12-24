@@ -36,8 +36,14 @@ export function exposedEnd(r, x, roofs, [ya, yb], margin = 0) {
   return out;
 }
 
+/** Frame around a skylight, in feet: width beyond the opening and height above the shingles. */
+export const CURB = { w: 0.2, h: 0.4 };
+
+/** The roof a skylight at this plan position is cut into. */
+export const skylightRoof = (roofs, x, y) => roofs.find((r) => !r.trusses && x >= r.x[0] && x <= r.x[1] && y >= r.y[0] && y <= r.y[1]);
+
 /** Roof shells, snow, eaves, gables, trusses, and vents: everything that lifts off with the roof except ceilings (see ceilings.js). */
-export function buildRoofs(model, M, { vents = true, roofs = model.roofs } = {}) {
+export function buildRoofs(model, M, { vents = true, roofs = model.roofs, skylights = [] } = {}) {
   const group = new THREE.Group();
   group.name = 'roof';
   const B = new Batch();
@@ -63,14 +69,17 @@ export function buildRoofs(model, M, { vents = true, roofs = model.roofs } = {})
     const south = wr ? [[X0, ya], [X1, ya], [X1, ry], [wr.x, ry], [wr.x, wr.y0], [X0, wr.y0]] : [[X0, ya], [X1, ya], [X1, ry], [X0, ry]];
     const north = wr ? [[wr.x, ry], [X1, ry], [X1, yb], [wr.x, yb]] : [[X0, ry], [X1, ry], [X1, yb], [X0, yb]];
     const inner = soffit;
-    for (const poly of [south, north]) B.slab(poly, under, r.thickness, { top: roofMat, bottom: inner, side: fascia });
+    const holes = (poly, d) => skylights
+      .filter(({ rect: [a, b, c, e] }) => skylightRoof(roofs, (a + c) / 2, (b + e) / 2) === roofs.find((q) => q.id === r.id) && ((b + e) / 2 < ry) === (poly === south))
+      .map(({ rect: [a, b, c, e] }) => [[a - d, b - d], [a - d, e + d], [c + d, e + d], [c + d, b - d]]);
+    for (const poly of [south, north]) B.slab(poly, under, r.thickness, { top: roofMat, bottom: inner, side: fascia }, holes(poly, 0));
     heights.push({ r, under });
 
     const inset = (poly, d) => {
       const cx = (Math.min(...poly.map((p) => p[0])) + Math.max(...poly.map((p) => p[0]))) / 2;
       return poly.map(([x, y]) => [x + (x < cx ? d : -d), Math.abs(y - ry) < 1e-6 ? y : y < ry ? y + d : y - d]);
     };
-    for (const poly of [south, north]) S.slab(inset(poly, 0.12), (x, y) => under(x, y) + r.thickness, 0.36, { top: snowMat, side: snowMat });
+    for (const poly of [south, north]) S.slab(inset(poly, 0.12), (x, y) => under(x, y) + r.thickness, 0.36, { top: snowMat, side: snowMat, holeSide: snowMat }, holes(poly, CURB.w + 0.1));
 
     // Fascia boards on eaves and rakes.
     const fh = 0.62;
@@ -162,6 +171,17 @@ export function buildRoofs(model, M, { vents = true, roofs = model.roofs } = {})
     const z = Math.max(...heights.map(({ r, under }) => (v.pos[0] >= r.x[0] - 2.5 && v.pos[0] <= r.x[1] + 2.5 && v.pos[1] >= r.y[0] - 2.4 && v.pos[1] <= r.y[1] + 2.4 ? under(...v.pos) + r.thickness : 0)));
     const q = v.r ?? 0.16;
     B.box(M.get('iron'), v.pos[0] - q, v.pos[0] + q, v.pos[1] - q, v.pos[1] + q, z, z + v.h + 0.4);
+  }
+
+  for (const { rect: [a, b, c, d] } of model.skylights ?? []) {
+    const r = skylightRoof(roofs, (a + c) / 2, (b + d) / 2);
+    if (!r) continue;
+    const under = roofUnderside(r);
+    const top = (x, y) => under(x, y) + r.thickness;
+    const metal = M.c('#3c3a38', 0.45, 0.4);
+    const w = CURB.w;
+    for (const [x0, y0, x1, y1] of [[a - w, b - w, c + w, b], [a - w, d, c + w, d + w], [a - w, b, a, d], [c, b, c + w, d]]) B.slab([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], top, CURB.h, { top: metal, side: metal });
+    B.slab([[a, b], [c, b], [c, d], [a, d]], (x, y) => top(x, y) + CURB.h - 0.1, 0.04, { top: M.get('glass'), bottom: M.get('glass') });
   }
 
   group.add(B.build('roof-shell'));

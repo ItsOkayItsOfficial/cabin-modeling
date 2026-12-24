@@ -1,11 +1,15 @@
-/** The Remodel panel: ceilings, walls, doors and the western extension. It only talks to `viewer.setVariants`. */
+/** The Remodel panel: one collapsible section per option group. It only talks to `viewer.setVariants`. */
 import { el } from './ui.js';
 import { CEILING_KINDS } from './viewer/options.js';
 
 const SECTIONS = [
   ['ceilings', 'Ceilings', 'Open rafters removes the attic crawlspace over that room and shows the roof framing. Low cottage beams keep the ceiling height.'],
+  ['light', 'Skylights and windows', 'Under a flat ceiling a skylight gets a boxed shaft; under open rafters it sits between them.'],
   ['walls', 'Remove walls', 'Furniture and pictures that depend on the wall go with it.'],
   ['doors', 'Doors', null],
+  ['kitchen', 'Kitchen', null],
+  ['finishes', 'Finishes', null],
+  ['outdoor', 'Outdoors', null],
   ['extension', 'Western extension', 'Optional proposal, drawn from the preliminary plan.'],
   ['other', 'Other proposals', null]
 ];
@@ -14,7 +18,7 @@ const MIXED = 'mixed';
 export function mountRemodel(viewer, announce, close) {
   const defs = viewer.variantDefs;
   const groupOf = (d) => (SECTIONS.some(([g]) => g === d.group) ? d.group : 'other');
-  const opened = new Set(['ceilings']);
+  let opened = 'ceilings';
   let syncs = [];
 
   const apply = (off, on, msg) => {
@@ -81,8 +85,8 @@ export function mountRemodel(viewer, announce, close) {
     const mine = defs.filter((d) => groupOf(d) === group);
     if (!mine.length) return null;
     const count = el('small');
-    const box = el('details', { ontoggle: (e) => opened[e.target.open ? 'add' : 'delete'](group) }, el('summary', {}, document.createTextNode(title), count));
-    box.open = opened.has(group);
+    const box = el('details', { name: 'remodel', class: 'group', ontoggle: (e) => { if (e.target.open) opened = group; else if (opened === group) opened = null; } }, el('summary', {}, document.createTextNode(title), count));
+    box.open = opened === group;
     if (intro) box.append(el('p', { text: intro }));
     if (group === 'ceilings') box.append(allCeilings());
     const done = new Set();
@@ -94,7 +98,7 @@ export function mountRemodel(viewer, announce, close) {
       }
     }
     const notes = mine.flatMap((d) => d.assumptions ?? []);
-    if (notes.length) box.append(el('h3', { text: 'Assumptions' }), el('ul', {}, ...notes.map((a) => el('li', { text: a }))));
+    if (notes.length) box.append(el('details', { class: 'notes' }, el('summary', { text: `Assumptions (${notes.length})` }), el('ul', {}, ...notes.map((a) => el('li', { text: a })))));
     syncs.push(() => {
       const n = mine.filter((d) => viewer.activeVariants.includes(d.id)).length;
       count.textContent = n ? `${n} on` : '';
@@ -106,18 +110,19 @@ export function mountRemodel(viewer, announce, close) {
 
   function content() {
     syncs = [];
+    const title = el('h2');
     const tint = el('input', { type: 'checkbox', id: 'opt-highlight', onchange: (e) => viewer.setHighlight(e.target.checked) });
-    const reset = el('button', { type: 'button', class: 'wide', text: 'Back to as-built', onclick: () => { viewer.setVariants([]); announce('As built'); } });
+    const reset = el('button', { type: 'button', text: 'Clear all', onclick: () => { viewer.setVariants([]); announce('As built'); } });
     syncs.push(() => {
       tint.checked = !!viewer.highlight;
-      reset.disabled = !viewer.wanted.length;
+      reset.hidden = !viewer.wanted.length;
+      title.textContent = viewer.activeVariants.length ? `Remodel · ${viewer.activeVariants.length} on` : 'Remodel';
     });
     const out = [
-      el('div', { class: 'head' }, el('h2', { text: 'Remodel' }), el('button', { type: 'button', 'aria-label': 'Close remodel panel', text: '✕', onclick: close })),
+      el('div', { class: 'head' }, title, reset, el('button', { type: 'button', 'aria-label': 'Close remodel panel', text: '✕', onclick: close })),
       ...SECTIONS.map(section).filter(Boolean),
       el('div', { class: 'row' }, tint, el('label', { for: 'opt-highlight' }, document.createTextNode('Highlight added parts'), el('small', { text: 'Tints what the options add.' }))),
-      el('p', { class: 'note', text: 'These are visual studies. Opening ceilings, removing walls and adding on are structural changes: have an engineer review them first. The model does not know which walls carry load.' }),
-      reset
+      el('p', { class: 'note', text: 'These are visual studies. Opening ceilings, removing walls and adding on are structural changes: have an engineer review them first. The model does not know which walls carry load.' })
     ];
     sync();
     return out;

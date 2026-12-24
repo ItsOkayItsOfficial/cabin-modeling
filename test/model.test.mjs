@@ -6,6 +6,7 @@ import { makeGround } from '../src/viewer/terrain.js';
 import { ceilingPlan } from '../src/viewer/ceilings.js';
 import { exposedEnd, roofUnderside } from '../src/viewer/roof.js';
 import { ceilingOptions, resolveOptions } from '../src/viewer/options.js';
+import { LATITUDE, dayLength, sunPosition } from '../src/viewer/sun.js';
 
 const base = JSON.parse(readFileSync(new URL('../model/baseline.json', import.meta.url)));
 const wall = (id) => base.walls.find((w) => w.id === id);
@@ -70,7 +71,7 @@ test('variants add, patch and remove without touching the baseline', () => {
 });
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../model/variants/${f}.json`, import.meta.url)));
-const authored = [...load('remodel-walls-doors'), ...load('western-extension')];
+const authored = ['remodel-walls-doors', 'western-extension', 'skylights-windows', 'kitchen-layouts', 'outdoor', 'finishes'].flatMap(load);
 const defs = [...ceilingOptions(base, authored), ...authored];
 const merge = (ids) => {
   const { active } = resolveOptions(defs, ids);
@@ -106,6 +107,7 @@ test('every pair of options merges into a sound model', () => {
         end = o.span[1];
       }
     }
+    for (const { id, rect: [x0, y0, x1, y1] } of m.skylights) assert.ok(m.roofs.some((r) => !r.trusses && x0 > r.x[0] && x1 < r.x[1] && y0 > r.y[0] && y1 < r.y[1] && (y0 > r.ridgeY || y1 < r.ridgeY)), `${ids}: ${id} is not on one roof slope`);
     for (const r of m.rooms) assert.equal(roomAt(m, ...r.spawn.pos)?.id, r.id, `${ids}: ${r.id}`);
   }
   assert.equal(JSON.stringify(base), before);
@@ -150,4 +152,19 @@ test('without the coffee nook the kitchen ceiling ends on one line', () => {
   const south = new Map();
   for (const c of p.cells) if (c.kind === 'cottage') south.set(c.i, Math.min(south.get(c.i) ?? 99, p.ys[c.j]));
   assert.ok(Math.max(...south.values()) - Math.min(...south.values()) < 0.5, [...south.values()].join());
+});
+
+test('finishes from several options combine and leave the rest as built', () => {
+  assert.deepEqual(Object.keys(merge(['siding-cedar', 'roof-seam-dark']).finish).sort(), ['roof', 'siding']);
+  assert.deepEqual(merge(['extension']).finish, {});
+});
+
+test('sun follows the season, the clock and the compass', () => {
+  near(sunPosition(355, 12).altitude, 90 - LATITUDE - 23.44, 0.1, 'winter noon');
+  near(sunPosition(172, 13, 1).altitude, 90 - LATITUDE + 23.44, 0.1, 'summer noon, daylight time');
+  near(sunPosition(355, 12).azimuth, 180, 0.1, 'noon is due south');
+  assert.ok(sunPosition(172, 8, 1).azimuth < 90 && sunPosition(172, 19, 1).azimuth > 270, 'summer sun starts and ends north of east and west');
+  const { rise, set } = dayLength(355);
+  near(set - rise, 9.2, 0.15, 'shortest day');
+  near(sunPosition(355, rise).altitude, 0, 0.01, 'sunrise is at the horizon');
 });

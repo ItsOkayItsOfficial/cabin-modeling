@@ -209,6 +209,18 @@ export function shingles(hex) {
   });
 }
 
+/** Standing-seam metal: three pans to the tile. */
+export function seam(hex) {
+  const c = rgb(hex);
+  return surface(384, 256, 4, (u, v) => {
+    const f = (u * 3) % 1;
+    const d = Math.min(f, 1 - f);
+    const rib = d < 0.035 ? 1 : 0;
+    const n = fbm(u * 6, v * 6, 3, 6);
+    return shade(c, (0.92 + n * 0.14) * (rib ? 1.12 : d < 0.06 ? 0.7 : 1), rib * 1.2);
+  });
+}
+
 export function fabric(hex, { stripes, weave = 40 } = {}) {
   const c = rgb(hex);
   const s = stripes ? rgb(stripes) : null;

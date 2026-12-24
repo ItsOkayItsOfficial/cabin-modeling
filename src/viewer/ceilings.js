@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batch } from './kit.js';
-import { roofUnderside } from './roof.js';
+import { CURB, roofUnderside, skylightRoof } from './roof.js';
 
 const inside = ([a, b, c, d], x, y) => x >= a && x <= c && y >= b && y <= d;
 const HEADER_MAX = 0.75; // widest gap, in feet, that is still the thickness of a wall
@@ -45,7 +45,7 @@ export function ceilingPlan(model) {
   const walls = model.walls.map((w) => (w.axis === 'x' ? [w.span[0], w.at - w.t / 2, w.span[1], w.at + w.t / 2] : [w.at - w.t / 2, w.span[0], w.at + w.t / 2, w.span[1]]));
   const X = new Set(model.roofs.filter((r) => !r.trusses).flatMap((r) => r.x));
   const Y = new Set(model.roofs.map((r) => r.ridgeY));
-  for (const [a, b, c, d] of [...floors.map((f) => f.rect), ...rooms.flatMap((r) => [r.rect, ...(r.rects ?? [])]), ...walls]) { X.add(a); X.add(c); Y.add(b); Y.add(d); }
+  for (const [a, b, c, d] of [...floors.map((f) => f.rect), ...rooms.flatMap((r) => [r.rect, ...(r.rects ?? [])]), ...walls, ...(model.skylights ?? []).map((s) => s.rect)]) { X.add(a); X.add(c); Y.add(b); Y.add(d); }
   const xs = [...X].sort((a, b) => a - b);
   const ys = [...Y].sort((a, b) => a - b);
   const nx = xs.length - 1;
@@ -57,7 +57,7 @@ export function ceilingPlan(model) {
     const covered = floors.some((f) => inside(f.rect, x, y));
     const wall = walls.some((w) => inside(w, x, y));
     const room = covered && !wall && rooms.find((r) => [r.rect, ...(r.rects ?? [])].some((q) => inside(q, x, y)));
-    cells.push({ i, j, x, y, covered, room: room || null, wall, kind: room ? (room.ceiling ?? 'flat') : 'flat' });
+    cells.push({ i, j, x, y, covered, room: room || null, wall, kind: room ? (room.ceiling ?? 'flat') : 'flat', lit: (model.skylights ?? []).some((s) => inside(s.rect, x, y)) });
   }
   const at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny ? null : cells[j * nx + i]);
   const next = (c) => [at(c.i - 1, c.j), at(c.i + 1, c.j), at(c.i, c.j - 1), at(c.i, c.j + 1)].filter(Boolean);
@@ -125,7 +125,7 @@ export function buildCeilings(model, M) {
     return item.type === 'curtains' && kind === 'cottage' ? { ...item, h: Math.min(item.h, model.ceilingHeight - BEAM.d - 0.08) } : item;
   };
 
-  if (!special) {
+  if (!special && !model.skylights?.length) {
     for (const f of model.floors) {
       if (!f.ceiling) continue;
       const [a, b, c, d] = f.rect;
@@ -151,9 +151,9 @@ export function buildCeilings(model, M) {
   // Horizontal ceilings, merged into strips along x.
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const c = at(i, j);
-    if (!c.covered || tall(c) || c.header) continue;
+    if (!c.covered || tall(c) || c.header || c.lit) continue;
     let k = i;
-    while (k + 1 < nx && at(k + 1, j).covered && !at(k + 1, j).header && at(k + 1, j).kind === c.kind) k++;
+    while (k + 1 < nx && at(k + 1, j).covered && !at(k + 1, j).header && !at(k + 1, j).lit && at(k + 1, j).kind === c.kind) k++;
     B.quad(c.kind === 'cottage' ? boards : flatMat, [xs[i], ys[j + 1], Z], [xs[k + 1], ys[j + 1], Z], [xs[k + 1], ys[j], Z], [xs[i], ys[j], Z]);
     i = k;
   }
@@ -190,7 +190,7 @@ export function buildCeilings(model, M) {
     const [x0, x1, y0, y1] = [xs[c.i], xs[c.i + 1], ys[c.j], ys[c.j + 1]];
     const under = roofAt(c.x, c.y);
     const u = (x, y) => [x, y, under(x, y) - 0.03];
-    B.quad(c.kind === 'open' ? deck : flatMat, u(x0, y1), u(x1, y1), u(x1, y0), u(x0, y0));
+    if (!c.lit) B.quad(c.kind === 'open' ? deck : flatMat, u(x0, y1), u(x1, y1), u(x1, y0), u(x0, y0));
     const w = finish(c.room);
     const lo = (x, y) => [x, y, Z - 0.02];
     // Set in slightly so the lining never shares a plane with the back of an existing gable.
@@ -199,6 +199,26 @@ export function buildCeilings(model, M) {
     if (!tall(at(c.i + 1, c.j))) B.quad(w, lo(xb, y1), lo(xb, y0), u(xb, y0), u(xb, y1));
     if (!tall(at(c.i, c.j - 1))) B.quad(w, lo(x1, y0), lo(x0, y0), u(x0, y0), u(x1, y0));
     if (!tall(at(c.i, c.j + 1))) B.quad(w, lo(x0, y1), lo(x1, y1), u(x1, y1), u(x0, y1));
+  }
+
+  // Skylight wells: a painted shaft down to a level ceiling, or just the depth of the roof under a sloped one.
+  for (const { rect: [a, b, c, d] } of model.skylights ?? []) {
+    const [mx, my] = [(a + c) / 2, (b + d) / 2];
+    const r = skylightRoof(model.roofs, mx, my);
+    const cell = plan.cells.find((q) => q.lit && Math.abs(q.x - mx) <= (c - a) / 2 && Math.abs(q.y - my) <= (d - b) / 2);
+    if (!r || !cell) continue;
+    const under = roofUnderside(r);
+    const lo = tall(cell) ? (x, y) => [x, y, under(x, y) - 0.05] : (x, y) => [x, y, Z];
+    const hi = (x, y) => [x, y, under(x, y) + r.thickness + CURB.h - 0.1];
+    const paint = M.c('trimWhite', 0.8);
+    B.quad(paint, lo(a, b), lo(a, d), hi(a, d), hi(a, b));
+    B.quad(paint, lo(c, d), lo(c, b), hi(c, b), hi(c, d));
+    B.quad(paint, lo(c, b), lo(a, b), hi(a, b), hi(c, b));
+    B.quad(paint, lo(a, d), lo(c, d), hi(c, d), hi(a, d));
+    for (const [x0, y0, x1, y1] of [[a - 0.22, b - 0.22, c + 0.22, b], [a - 0.22, d, c + 0.22, d + 0.22], [a - 0.22, b, a, d], [c, b, c + 0.22, d]]) {
+      if (tall(cell) && cell.kind === 'open') continue;
+      B.slab([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], (x, y) => lo(x, y)[2] - 0.04, 0.05, { bottom: paint, side: paint });
+    }
   }
 
   /** Continuous north-south stretches of `kind` crossing a plan line x (optionally within one room). */

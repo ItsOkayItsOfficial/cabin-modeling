@@ -6,7 +6,7 @@ import { buildRoofs } from './roof.js';
 import { buildCeilings } from './ceilings.js';
 import { BUILDERS } from './furniture.js';
 import { VEHICLES } from './vehicles.js';
-import { buildSite, buildChimney } from './site.js';
+import { buildSite, buildDeck, buildPaths, buildChimney } from './site.js';
 
 const REGISTRY = { ...BUILDERS, ...VEHICLES };
 
@@ -14,11 +14,11 @@ const REGISTRY = { ...BUILDERS, ...VEHICLES };
 const FOOTPRINT = {
   tubChair: [2.6, 2.6], carvedChair: [2.4, 2.2], lampTable: [1.2, 1.2], toilet: [1.5, 2.2], stool: [1.2, 0.7], jeep: [5, 11.2], globe: [1, 1],
   propaneTank: [2.4, 2.4], stump: [2, 2], snowyCedar: [0.8, 0.8], bareTree: [0.8, 0.8], post: [0.4, 0.4], cartBin: [2, 2.4], gasGrill: [4.4, 2],
-  umbrella: [3.2, 3.2], patioChair: [2, 1.9], patioHeater: [1.4, 1.4], planter: [1.8, 1.8], officeChair: [1.6, 1.6]
+  firePit: [4.6, 4.6], adirondack: [2.2, 2.4], aspen: [0.6, 0.6], umbrella: [3.2, 3.2], patioChair: [2, 1.9], patioHeater: [1.4, 1.4], planter: [1.8, 1.8], officeChair: [1.6, 1.6]
 };
-const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign', 'closetRod', 'entrySoffit']);
+const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign', 'closetRod', 'entrySoffit', 'pendant', 'openShelf', 'porchRoof', 'shrub', 'grassClump']);
 
-const PARTS = ['walls', 'rooms', 'floors', 'roofs', 'items', 'decks'];
+const PARTS = ['walls', 'rooms', 'floors', 'roofs', 'items', 'decks', 'skylights', 'paths'];
 
 /** Splits a wall around removed stretches. Openings that touch a removed stretch go with it. */
 function cutWall(wall, cuts) {
@@ -35,6 +35,10 @@ export function applyVariants(base, variants = []) {
   const m = structuredClone(base);
   m.variants = variants.map(({ id, name }) => ({ id, name }));
   m.decks = [];
+  m.skylights = [];
+  m.paths = [];
+  m.finish = Object.assign({}, ...variants.map((v) => v.finish));
+  for (const v of variants) Object.assign(m.site, structuredClone(v.site ?? {}));
   // Options combine freely, so one may patch a part that another has taken away. Only ids that never existed are errors.
   const known = Object.fromEntries(PARTS.map((k) => [k, new Set((base[k] ?? []).map((e) => e.id))]));
   const gone = Object.fromEntries(PARTS.map((k) => [k, new Set(variants.flatMap((v) => v.remove?.[k] ?? []))]));
@@ -44,7 +48,10 @@ export function applyVariants(base, variants = []) {
       m[key].push(...added);
       for (const e of added) known[key].add(e.id);
     }
-    m.views.push(...structuredClone(v.add?.views ?? []));
+    for (const view of structuredClone(v.add?.views ?? [])) {
+      const i = m.views.findIndex((e) => e.id === view.id);
+      m.views.splice(i < 0 ? m.views.length : i, 1, view);
+    }
     m.spots.push(...structuredClone(v.add?.spots ?? []));
     const fencesOut = new Set(v.remove?.fences ?? []);
     m.site.fences = [...m.site.fences.filter((f) => !fencesOut.has(f.id)), ...structuredClone(v.add?.fences ?? [])];
@@ -135,9 +142,12 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
   root.add(roofGroup);
 
   // Terrain and forest take most of the build time, so they are kept while an option leaves the grounds alone.
-  const siteKey = JSON.stringify([model.site, model.roofs.map((r) => [r.x, r.y]), model.decks, model.floors.filter((f) => f.variant).map((f) => f.rect)]);
+  const siteKey = JSON.stringify([{ ...model.site, deck: null }, model.roofs.map((r) => [r.x, r.y]), model.decks, model.floors.filter((f) => f.variant).map((f) => f.rect)]);
   const site = reuse?.siteKey === siteKey ? reuse.site : buildSite(model, M);
   root.add(site.group);
+  const deck = buildDeck(model.site, M);
+  const paths = buildPaths(model, M, site.ground);
+  root.add(deck.group, paths.group);
   const standZ = standingHeight(model, site.ground);
   const colliders = [...site.colliders];
   const obbs = [];
@@ -164,6 +174,10 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     const snowBits = [];
     g.traverse((o) => { if (o.userData.snow) snowBits.push(o); });
     let snowGroup = null;
+    const dryBits = [];
+    g.traverse((o) => { if (o.userData.dry) dryBits.push(o); });
+    const dryGroup = dryBits.length ? new THREE.Group() : null;
+    if (dryGroup) { dryGroup.add(...dryBits); mergeStatic(dryGroup); }
     if (snowBits.length) {
       snowGroup = new THREE.Group();
       for (const s of snowBits) snowGroup.add(s);
@@ -171,14 +185,15 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     }
     mergeStatic(g);
     if (snowGroup) g.add(snowGroup);
+    if (dryGroup) g.add(dryGroup);
     const [x, y] = item.pos;
     const room = rooms.get(item.room);
     const floor = item.floorZ ?? (room ? (room.floorZ ?? model.floorZ) : item.on === 'deck' ? model.site.deck.z : item.z != null ? model.floorZ : site.ground.driveD(x, y) < 0.5 ? model.site.driveway.z : Math.max(-0.45, site.ground.height(x, y)));
     const z = item.ceiling ? floor + model.ceilingHeight - (item.drop ?? 0) : floor + (item.z ?? 0);
     g.position.set(x, z, -y);
     g.rotation.y = yawFromFacing(item.facing ?? 180);
-    (item.ceiling ? parentRoof : parentHouse).add(g);
-    registry.push({ obj: g, snow: snowGroup, layer: item.layer ?? 'furnishings', item });
+    (item.ceiling || item.lift ? parentRoof : parentHouse).add(g);
+    registry.push({ obj: g, snow: snowGroup, dry: dryGroup, layer: item.layer ?? 'furnishings', item });
     if (item.light) lights.push({ item, z: z + (item.ceiling ? -1.1 : item.type === 'lampTable' ? 4.1 : 0) });
     if (!item.ceiling && !NO_BLOCK.has(item.type) && (item.z ?? 0) < 1.5) {
       const s = FOOTPRINT[item.type] ?? item.size;
@@ -198,7 +213,7 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     const B = new Batch();
     for (const f of sub.floors) B.box({ t: M.get(f.mat), n: M.c('#6f665a'), s: M.c('#6f665a'), e: M.c('#6f665a'), w: M.c('#6f665a') }, f.rect[0], f.rect[2], f.rect[1], f.rect[3], f.z - 0.5, f.z);
     house.add(B.build('floors'));
-    const r = buildRoofs(sub, M, { vents: id === 'base', roofs: model.roofs });
+    const r = buildRoofs(sub, M, { vents: id === 'base', roofs: model.roofs, skylights: model.skylights });
     upper.add(r.group);
     roofSnow.push(r.snow);
     for (const item of sub.items) place(item, house, upper);
@@ -217,10 +232,16 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     root, roofGroup, site, siteKey, registry, colliders, obbs, labels, lights, standZ,
     circles: site.circles,
     trees: site.trees,
+    setDaylight: site.setDaylight,
     setSnow(on) {
       site.setSnow(on);
       for (const s of roofSnow) s.visible = on;
-      for (const r of registry) if (r.snow) r.snow.visible = on;
+      for (const r of registry) {
+        if (r.snow) r.snow.visible = on;
+        if (r.dry) r.dry.visible = !on;
+      }
+      deck.snow.visible = on;
+      paths.set(on);
     },
     /** Frees everything still attached. Grounds taken over by the next build have already moved to its root. */
     dispose() {

@@ -1,6 +1,7 @@
 /** Toolbar, panels, labels and accessibility glue. All text from model data is inserted with textContent. */
 import { roomAt } from './viewer/model.js';
 import { mountRemodel } from './remodel.js';
+import { LATITUDE, SEASONS } from './viewer/sun.js';
 
 const CONF_COLORS = { sketch: '#6fb3a0', photo: '#e9b872', estimate: '#d98a8a' };
 
@@ -24,6 +25,8 @@ export function mountUI(viewer) {
   const hint = $('hint');
   const labelHost = $('labels');
   const buttons = { views: $('btn-views'), rooms: $('btn-rooms'), remodel: $('btn-remodel'), layers: $('btn-layers'), about: $('btn-about') };
+  // These stay open beside the model so it can be turned and walked while trying things.
+  const DOCKED = new Set(['remodel', 'layers']);
   let openPanel = null;
   let hintTimer = 0;
 
@@ -75,7 +78,7 @@ export function mountUI(viewer) {
     if (openPanel === name) return closePanel();
     if (openPanel) closePanel(false);
     panel.replaceChildren(...build());
-    panel.classList.toggle('docked', name === 'remodel');
+    panel.classList.toggle('docked', DOCKED.has(name));
     panel.scrollTop = 0;
     panel.hidden = false;
     panel.setAttribute('role', 'region');
@@ -114,12 +117,51 @@ export function mountUI(viewer) {
     ['vehicles', 'Vehicles and stored items', 'Jeep, SUV, firewood, propane tanks, bins (movable)'],
     ['decor', 'Decor', 'Rugs, art, plants, small items'],
     ['trees', 'Trees', 'Ponderosa forest (placement is a stylised estimate)'],
-    ['snow', 'Snow', 'Winter conditions, as photographed'],
+    ['snow', 'Snow', 'Follows the season until you change it here'],
     ['labels', 'Room labels', 'Visible when the roof is lifted']
   ];
 
+  const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  const clock = (h) => {
+    const m = Math.round(h * 60);
+    const hr = Math.floor(m / 60);
+    return `${hr % 12 || 12}:${String(m % 60).padStart(2, '0')} ${hr < 12 ? 'am' : 'pm'}`;
+  };
+
+  const sunControls = () => {
+    const season = el('select', { id: 'sun-season', onchange: (e) => {
+      viewer.setLight({ season: e.target.value });
+      sync();
+      const snow = $('layer-snow');
+      if (snow) snow.checked = viewer.layers.snow;
+      announce(`Season: ${viewer.season.name}`);
+    } }, ...SEASONS.map((s) => el('option', { value: s.id, text: s.date ? `${s.name} · ${s.date}` : s.name })));
+    const time = el('input', { type: 'range', id: 'sun-time', min: 5, max: 21, step: 0.25, oninput: (e) => { viewer.setLight({ hour: +e.target.value }); sync(); } });
+    const label = el('label', { for: 'sun-time' });
+    const note = el('p', { class: 'fine', id: 'sun-note' });
+    const sync = () => {
+      const info = viewer.sunInfo();
+      season.value = viewer.light.season;
+      time.value = viewer.light.hour;
+      time.disabled = !info;
+      const t = clock(viewer.light.hour);
+      label.textContent = info ? `Time · ${t}` : 'Time';
+      time.setAttribute('aria-valuetext', t);
+      note.textContent = !info
+        ? 'The late-afternoon December light of the photos, with the sun set a little higher than it really was. Pick a season to move the sun.'
+        : `${info.altitude > 0 ? `Sun ${Math.round(info.altitude)}° up in the ${COMPASS[Math.round(info.azimuth / 45) % 8]}` : 'Sun below the horizon'}. Up about ${clock(info.rise)} to ${clock(info.set)}.`;
+    };
+    sync();
+    return [
+      el('h2', { text: 'Sun and season' }),
+      el('div', { class: 'pick' }, el('label', { for: 'sun-season', text: 'Season' }), season, label, time),
+      note,
+      el('p', { class: 'fine', text: `Approximate: worked out for latitude ${LATITUDE}° N, with north taken from the floor-plan sketch and level ground all round. Hills and real tree positions will change when the sun reaches the house. Plant colours and which seasons have snow are assumptions.` })
+    ];
+  };
+
   const layersContent = () => {
-    const out = [el('h2', { text: 'Layers' })];
+    const out = [el('div', { class: 'head' }, el('h2', { text: 'Sun & layers' }), el('button', { type: 'button', 'aria-label': 'Close panel', text: '✕', onclick: () => closePanel() })), ...sunControls(), el('h2', { class: 'next', text: 'Layers' })];
     for (const [key, name, sub] of LAYER_DEFS) {
       const id = `layer-${key}`;
       const input = el('input', { type: 'checkbox', id, onchange: (e) => viewer.setLayer(key, e.target.checked) });
@@ -140,6 +182,7 @@ export function mountUI(viewer) {
       ['Orbit', 'Drag to rotate, scroll or pinch to zoom, right-drag or two fingers to pan. With the canvas focused, arrow keys rotate and + / − zoom.'],
       ['Walk', 'W A S D or arrows to move, Q / E or ← → to turn, drag to look, Shift to run. On touch, use the on-screen stick and drag to look.'],
       ['Roof', 'L lifts or lowers the roof so you can inspect every room from above.'],
+      ['Before and after', 'With remodel options on, B or the Today / Design switch flips between the two from the same spot.'],
       ['Reset', 'R returns to the default three-quarter front view with the roof on.'],
       ['Mode', 'M switches between orbit and walk. H opens this panel, Esc closes panels.']
     ];
@@ -158,6 +201,16 @@ export function mountUI(viewer) {
 
   buttons.views.addEventListener('click', () => togglePanel('views', viewsContent));
   buttons.rooms.addEventListener('click', () => togglePanel('rooms', roomsContent));
+  // ---------- before and after ----------
+  const syncCompare = () => {
+    $('compare').hidden = !viewer.activeVariants.length;
+    $('btn-today').setAttribute('aria-pressed', String(viewer.comparing));
+    $('btn-design').setAttribute('aria-pressed', String(!viewer.comparing));
+    $('compare-note').textContent = viewer.compareNote();
+  };
+  $('btn-today').addEventListener('click', () => viewer.setCompare(true));
+  $('btn-design').addEventListener('click', () => viewer.setCompare(false));
+
   const remodel = mountRemodel(viewer, announce, () => closePanel());
   buttons.remodel.addEventListener('click', () => togglePanel('remodel', remodel.content));
   buttons.layers.addEventListener('click', () => togglePanel('layers', layersContent));
@@ -167,8 +220,7 @@ export function mountUI(viewer) {
     else if (e.key.toLowerCase() === 'h' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey) togglePanel('about', aboutContent);
   });
   document.addEventListener('pointerdown', (e) => {
-    // The remodel panel stays put so the model can be turned and walked while trying options.
-    if (openPanel && openPanel !== 'remodel' && !panel.contains(e.target) && !$('toolbar').contains(e.target)) closePanel(false);
+    if (openPanel && !DOCKED.has(openPanel) && !panel.contains(e.target) && !$('toolbar').contains(e.target)) closePanel(false);
   });
 
   // ---------- main toolbar ----------
@@ -203,7 +255,7 @@ export function mountUI(viewer) {
   const syncRoom = () => {
     if (viewer.mode !== 'walk') {
       const n = viewer.activeVariants.length;
-      subtitle.textContent = n ? `Remodel · ${n} option${n > 1 ? 's' : ''} on` : baseSubtitle;
+      subtitle.textContent = viewer.comparing ? 'Today · your design is kept' : n ? `Remodel · ${n} option${n > 1 ? 's' : ''} on` : baseSubtitle;
       lastRoom = null;
       return;
     }
@@ -237,13 +289,15 @@ export function mountUI(viewer) {
   };
 
   viewer.on((type) => {
+    if (type === 'rebuilt' || type === 'compare' || type === 'mode' || type === 'room') syncCompare();
+    if (type === 'compare') syncRoom();
     if (type === 'mode') { syncMode(); syncRoom(); }
     else if (type === 'roof') syncRoof();
     else if (type === 'rebuilt') {
       rebuildLabels();
       syncRoom();
       if (openPanel === 'remodel') remodel.sync();
-      else if (openPanel) closePanel(false);
+      else if (openPanel && !DOCKED.has(openPanel)) closePanel(false);
     }
     else if (type === 'frame') { placeLabels(); }
     else if (type === 'walk') syncRoom();

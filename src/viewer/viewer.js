@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FT, toV3, cameraYawFromFacing } from './units.js';
 import { Materials } from './materials.js';
-import { applyVariants, buildModel, indoors } from './model.js';
+import { applyVariants, buildModel, indoors, roomAt } from './model.js';
 import { resolveOptions } from './options.js';
 import { makeSky } from './sky.js';
 import { OcclusionRenderer } from './occlusion.js';
+import { SEASONS, dayLength, lightFor, sunPosition } from './sun.js';
 
 const LIFT = 26; // feet the roof rises before it is hidden
 const EYE_FT = 5.4;
@@ -27,6 +28,10 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
   }`
 );
 
+// Late-afternoon December light from the south-west, matched to the photos by eye.
+const PHOTO_SUN = new THREE.Vector3(-0.62, 0.44, 0.66).normalize();
+const CHRISTMAS = new Set(['stocking', 'garland', 'stringOrnaments', 'wreath', 'sign']);
+
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 export class CabinViewer {
@@ -37,6 +42,9 @@ export class CabinViewer {
     this.activeVariants = [];
     this.wanted = [];
     this.highlight = false;
+    this.comparing = false; // true while today's cabin is shown instead of the design
+    this.stash = null; // the side of the comparison that is not on screen; today's cabin stays valid as options change
+    this.light = { season: 'photo', hour: 15 };
     this.listeners = new Set();
     this.mode = 'orbit';
     this.roofOn = true;
@@ -65,16 +73,14 @@ export class CabinViewer {
     this.camera = new THREE.PerspectiveCamera(ORBIT_FOV, 1, 0.06, 1200);
     this.mats = new Materials(baseModel.palette);
 
-    // Late-afternoon December sun from the south-west, as in the photos.
-    this.sunDir = new THREE.Vector3(-0.62, 0.44, 0.66).normalize();
-    const sky = makeSky(this.sunDir);
-    this.scene.add(sky);
-    const pm = new THREE.PMREMGenerator(r);
-    const envScene = new THREE.Scene();
-    envScene.add(makeSky(this.sunDir, true));
-    this.scene.environment = pm.fromScene(envScene, 0.02, 0.1, 2000).texture;
-    pm.dispose();
-    this.mats.setOutdoorLight(this.scene.environment);
+    this.sunDir = PHOTO_SUN.clone();
+    this.sky = makeSky(this.sunDir);
+    this.scene.add(this.sky);
+    this.envSky = makeSky(this.sunDir, true);
+    this.envScene = new THREE.Scene();
+    this.envScene.add(this.envSky);
+    this.pmrem = new THREE.PMREMGenerator(r);
+    this.updateEnvironment();
 
     this.sun = new THREE.DirectionalLight('#ffeedb', 1.15);
     this.sun.castShadow = true;
@@ -84,6 +90,9 @@ export class CabinViewer {
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
+    // Fill for dusk and night only: moonlight outside, the glow of unmodelled bounce from the lamps inside.
+    this.fill = new THREE.HemisphereLight('#ffffff', '#ffffff', 0);
+    this.scene.add(this.fill);
     // A few real lights follow the viewer to the nearest lamps; lighting all of them would slow every pixel.
     this.lamps = Array.from({ length: 3 }, () => new THREE.PointLight('#ffffff', 0, 9, 1.7));
     this.scene.add(...this.lamps, this.camera);
@@ -119,16 +128,21 @@ export class CabinViewer {
 
   rebuild() {
     const old = this.content;
-    const defs = this.variantDefs.filter((v) => this.activeVariants.includes(v.id));
+    const defs = this.comparing ? [] : this.variantDefs.filter((v) => this.activeVariants.includes(v.id));
     this.merged = applyVariants(this.baseModel, defs);
+    this.mats.setFinish(this.merged.finish);
     this.content = buildModel(this.merged, this.mats, { highlight: this.highlight, reuse: old });
     if (old) {
       this.scene.remove(old.root);
-      old.dispose();
+      if (this.stash?.content !== old) old.dispose();
     }
+    this.show();
+  }
+
+  /** Puts the current build on screen and applies everything that is not part of it. */
+  show() {
     this.scene.add(this.content.root);
-    this.sun.target.position.copy(toV3(30, 10, 0));
-    this.sun.position.copy(this.sunDir).multiplyScalar(95).add(this.sun.target.position);
+    this.placeSun();
     this.lampSpots = this.content.lights.map(({ item, z }) => {
       const garage = item.type === 'opener';
       return {
@@ -142,8 +156,44 @@ export class CabinViewer {
     this.emit('rebuilt', this.merged);
   }
 
+  /**
+   * Shows today's cabin (`true`) or the design (`false`) from the same viewpoint. The chosen options are kept. A walker
+   * is not moved, even where today there is a wall or no floor, until they take a step.
+   */
+  setCompare(on) {
+    if (on === this.comparing || (on && !this.activeVariants.length)) return;
+    this.comparing = on;
+    this.walk.hold = this.mode === 'walk' && (on || !!this.walk.hold);
+    const other = this.stash;
+    this.stash = { content: this.content, merged: this.merged };
+    if (other) {
+      this.scene.remove(this.content.root);
+      Object.assign(this, other);
+      this.content.root.add(this.content.site.group); // both sides may share the grounds
+      this.show();
+    } else this.rebuild();
+    if (this.mode === 'walk' && !this.walk.hold) {
+      this.collide(this.walk);
+      this.applyWalkCamera();
+    }
+    this.updateMood();
+    this.emit('compare', on);
+  }
+
+  /** What today's cabin has at the walker's spot, when standing there would not be possible or is outdoors. */
+  compareNote() {
+    if (!this.comparing || this.mode !== 'walk' || !this.walk.hold) return '';
+    const { x, y } = this.walk;
+    const room = roomAt(this.stash.merged, x, y);
+    if (room && !indoors(this.merged, x, y)) return `Today this spot is outside. ${room.name} is part of the design.`;
+    const inside = this.content.colliders.some((b) => x > b.minx - 0.3 && x < b.maxx + 0.3 && y > b.miny - 0.3 && y < b.maxy + 0.3);
+    return inside ? 'You are standing where there is a wall or fixture today. Step away to see past it.' : '';
+  }
+
   /** Requests a set of remodel options by id. Clashing ones are resolved (see options.js); `[]` is the as-built house. */
   setVariants(ids) {
+    // Changing an option is a change to the design, so that is what comes back on screen.
+    this.setCompare(false);
     const { wanted, active, reasons } = resolveOptions(this.variantDefs, ids);
     const same = active.join() === this.activeVariants.join();
     Object.assign(this, { wanted, activeVariants: active, reasons });
@@ -157,19 +207,87 @@ export class CabinViewer {
 
   /** Tints parts that options have added. */
   setHighlight(on) {
+    this.setCompare(false);
     this.highlight = on;
     this.rebuild();
   }
 
   applyLayers() {
     const L = this.layers;
-    for (const r of this.content.registry) r.obj.visible = L[r.layer] !== false;
+    for (const r of this.content.registry) r.obj.visible = this.shown(r);
     this.interiorHidden = false;
     this.content.trees.visible = L.trees;
     this.content.setSnow(L.snow);
     this.mats.setSnow(L.snow);
     this.refreshShadows();
     this.emit('layers', this.layers);
+  }
+
+  /** Christmas decorations go away with the season. */
+  shown(r) {
+    return this.layers[r.layer] !== false && (this.season.christmas || !CHRISTMAS.has(r.item.type));
+  }
+
+  // ---------- sun and season ----------
+  get season() {
+    return SEASONS.find((s) => s.id === this.light.season);
+  }
+
+  /** Sets the season and clock time. `photo` is the fixed light of the photographs; other seasons use the real sun path. */
+  setLight(change) {
+    const before = this.light.season;
+    this.light = { ...this.light, ...change };
+    if (this.light.season !== before) {
+      this.mats.setSeason(this.season.tint);
+      this.layers.snow = !!this.season.snow;
+      this.applyLayers();
+    }
+    this.lightStale = true;
+    this.placeSun();
+  }
+
+  sunInfo() {
+    const { day, clock } = this.season;
+    return day ? { ...sunPosition(day, this.light.hour, clock), ...dayLength(day, clock) } : null;
+  }
+
+  placeSun() {
+    const info = this.sunInfo();
+    const L = info ? lightFor(info.altitude) : { day: 1, dusk: 0, direct: 1, warm: 0 };
+    this.lit = L;
+    if (info) {
+      const alt = THREE.MathUtils.degToRad(info.altitude);
+      const az = THREE.MathUtils.degToRad(info.azimuth);
+      this.sunDir.set(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+      this.sun.color.set('#fff3e2').lerp(new THREE.Color('#ff9950'), L.warm * 0.85);
+      this.sun.intensity = (this.layers.snow ? 1.2 : 1.75) * L.direct;
+    } else {
+      this.sunDir.copy(PHOTO_SUN);
+      this.sun.color.set('#ffeedb');
+      this.sun.intensity = 1.15;
+    }
+    for (const { material: { uniforms: u } } of [this.sky, this.envSky]) {
+      u.day.value = L.day;
+      u.dusk.value = L.dusk;
+      u.cover.value = info ? 0.45 : 0.85;
+      if (this.layers.snow) u.ground.value.setRGB(0.42, 0.43, 0.45, THREE.LinearSRGBColorSpace);
+      else if (info) u.ground.value.setRGB(0.2, 0.18, 0.13, THREE.LinearSRGBColorSpace);
+    }
+    this.scene.fog.color.set('#0b0f16').lerp(new THREE.Color('#aab2b5'), L.day);
+    this.content.setDaylight(L.day);
+    this.sun.target.position.copy(toV3(30, 10, 0));
+    this.sun.position.copy(this.sunDir).multiplyScalar(95).add(this.sun.target.position);
+    this.updateMood();
+    this.refreshShadows();
+  }
+
+  updateEnvironment() {
+    const old = this.envMap;
+    this.envMap = this.pmrem.fromScene(this.envScene, 0.02, 0.1, 2000);
+    this.scene.environment = this.envMap.texture;
+    this.mats.setOutdoorLight(this.envMap.texture);
+    old?.dispose();
+    this.lightStale = false;
   }
 
   /** Furnishings are not drawn when only solid walls and distant dark windows would be in front of them. */
@@ -182,7 +300,7 @@ export class CabinViewer {
     if (hide === this.interiorHidden) return;
     this.interiorHidden = hide;
     this.invalidate();
-    for (const r of this.content.registry) if (r.item.room && r.item.room !== 'garage') r.obj.visible = !hide && this.layers[r.layer] !== false;
+    for (const r of this.content.registry) if (r.item.room && r.item.room !== 'garage') r.obj.visible = !hide && this.shown(r);
   }
 
   refreshShadows() {
@@ -193,6 +311,10 @@ export class CabinViewer {
   setLayer(name, on) {
     this.layers[name] = on;
     this.applyLayers();
+    if (name === 'snow' && this.season.day) {
+      this.lightStale = true;
+      this.placeSun();
+    }
   }
 
   // ---------- roof ----------
@@ -284,6 +406,7 @@ export class CabinViewer {
       this.camera.updateProjectionMatrix();
     }
     this.flight = null;
+    this.walk.hold = false;
     this.walk.x = pos[0];
     this.walk.y = pos[1];
     this.walk.yaw = cameraYawFromFacing(facing);
@@ -317,12 +440,20 @@ export class CabinViewer {
   /** Indoors the sky contributes only through windows, so ambient light is turned down and lamps take over. */
   updateMood() {
     const inside = this.mode === 'walk' && this.roofOn && indoors(this.merged, this.walk.x, this.walk.y);
-    this.mood = { env: inside ? 0.62 : 0.92, exposure: inside ? 1.06 : 0.98 };
+    const { day, direct } = this.lit;
+    // Bare ground is far darker than snow, so the eye (or a camera) opens up for it.
+    const open = this.season.day && !this.layers.snow && !inside ? 1.22 : 1;
+    this.mood = { env: inside ? 0.62 : 0.92, exposure: (inside ? 1.06 : 0.98) * open * (1 + 0.45 * (1 - day)) * (1 + 0.22 * (1 - direct) * day) };
+    this.fill.color.set(inside ? '#ffdcb0' : '#8fa6d8');
+    this.fill.groundColor.set(inside ? '#b98a5c' : '#2c3448');
+    this.fill.intensity = (inside ? 0.75 : 0.55) * (1 - day);
     // From outside in daylight the panes read as dark reflections; from inside they are clear.
     const g = this.mats.get('glass');
     const clear = inside || !this.roofOn;
-    g.opacity = clear ? 0.1 : 0.8;
+    g.opacity = clear ? 0.1 : 0.2 + 0.6 * day;
     g.color.set(clear ? '#b9cdd6' : '#10181b');
+    g.emissive.set('#ffb765');
+    g.emissiveIntensity = clear ? 0 : 0.75 * (1 - day);
   }
 
   applyWalkCamera() {
@@ -377,6 +508,7 @@ export class CabinViewer {
       }
       if (e.target.tagName === 'BUTTON' && (k === ' ' || k === 'enter')) return;
       if (k === 'r') this.resetView();
+      else if (k === 'b') this.setCompare(!this.comparing);
       else if (k === 'm') this.setMode(this.mode === 'walk' ? 'orbit' : 'walk');
       else if (k === 'l') this.toggleRoof();
       else if (this.mode === 'orbit' && e.target === c) this.orbitKey(e);
@@ -445,6 +577,10 @@ export class CabinViewer {
     const mx = (fx * fwd + fy * strafe) * speed * dt;
     const my = (fy * fwd - fx * strafe) * speed * dt;
     if (mx || my) {
+      if (w.hold) {
+        w.hold = false;
+        this.emit('compare', this.comparing);
+      }
       w.x += mx;
       w.y += my;
       this.collide(w);
@@ -453,8 +589,7 @@ export class CabinViewer {
     }
     w.x = THREE.MathUtils.clamp(w.x, -95, 135);
     w.y = THREE.MathUtils.clamp(w.y, -150, 71);
-    const target = this.content.standZ(w.x, w.y) + EYE_FT;
-    w.eye += (target - w.eye) * Math.min(1, dt * 9);
+    if (!w.hold) w.eye += (this.content.standZ(w.x, w.y) + EYE_FT - w.eye) * Math.min(1, dt * 9);
     this.applyWalkCamera();
   }
 
@@ -521,6 +656,7 @@ export class CabinViewer {
   }
 
   frame(now) {
+    if (this.lightStale) this.updateEnvironment();
     this.timer.update(now);
     const raw = this.timer.getDelta();
     const dt = Math.min(0.1, raw);
@@ -648,6 +784,8 @@ export class CabinViewer {
       layers: { ...this.layers },
       variants: [...this.activeVariants],
       requested: [...this.wanted],
+      comparing: this.comparing,
+      light: { ...this.light },
       camera: this.camera.position.toArray().map((n) => +(n / FT).toFixed(1)),
       walk: { ...this.walk }
     };

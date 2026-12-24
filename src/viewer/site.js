@@ -95,7 +95,11 @@ function railFence(g, M, f, G, colliders, snowCaps) {
   }
 }
 
-function buildDeck(site, M, snow) {
+/** The back deck. Kept apart from the grounds so trying another size does not rebuild the forest. */
+export function buildDeck(site, M) {
+  const group = new THREE.Group();
+  group.name = 'deck';
+  const snow = new THREE.Group();
   const g = new THREE.Group();
   const d = site.deck;
   const top = M.get('deck');
@@ -122,11 +126,14 @@ function buildDeck(site, M, snow) {
     }
   };
   const [p, q] = d.parts;
-  skirt(p[0], p[1], p[0], p[3]);
-  skirt(d.stairs.rect[2], p[3], p[2], p[3]);
-  skirt(p[2], q[3], p[2], p[3]);
-  skirt(q[0], q[3], q[2], q[3]);
-  skirt(q[2], q[1], q[2], q[3]);
+  const edges = d.skirts ?? [
+    [p[0], p[1], p[0], p[3]],
+    [d.stairs.rect[2], p[3], p[2], p[3]],
+    [p[2], q[3], p[2], p[3]],
+    [q[0], q[3], q[2], q[3]],
+    [q[2], q[1], q[2], q[3]]
+  ];
+  for (const s of edges) skirt(...s);
   const [a, b, c, e] = d.stairs.rect;
   for (let i = 0; i < d.stairs.steps; i++) {
     const y = b + (i * (e - b)) / d.stairs.steps;
@@ -157,7 +164,51 @@ function buildDeck(site, M, snow) {
     m.receiveShadow = true;
     snow.add(m);
   }
-  return g;
+  group.add(g, snow);
+  return { group, snow };
+}
+
+/** Paths and gravel pads, draped over both the snowy and the bare ground. Stretches under decks and floors are skipped. */
+export function buildPaths(model, M, G) {
+  const group = new THREE.Group();
+  group.name = 'paths';
+  const layers = [new THREE.Group(), new THREE.Group()];
+  const rects = [...model.site.deck.parts, model.site.deck.stairs.rect, ...model.floors.map((f) => f.rect), ...model.decks.flatMap((d) => [d.rect, d.steps].filter(Boolean))];
+  const hidden = (x, y) => rects.some(([a, b, c, d]) => x > a && x < c && y > b && y < d);
+  for (const p of model.paths) {
+    const rows = [];
+    if (p.radius) {
+      for (let i = 0; i <= 6; i++) rows.push(Array.from({ length: 33 }, (_, k) => {
+        const a = (k / 32) * Math.PI * 2;
+        const r = (p.radius * i) / 6 * (i === 6 ? 0.94 + 0.1 * noise2(Math.cos(a) * 3 + 9, Math.sin(a) * 3 + 9) : 1);
+        return [p.pos[0] - Math.cos(a) * r, p.pos[1] + Math.sin(a) * r];
+      }));
+    } else {
+      const curve = new THREE.CatmullRomCurve3(p.points.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal');
+      const n = Math.ceil(curve.getLength() / 0.9);
+      for (let i = 0; i <= n; i++) {
+        const c = curve.getPointAt(i / n);
+        const t = curve.getTangentAt(i / n);
+        const w = p.width * (0.95 + 0.1 * noise2(i * 0.7, 4));
+        rows.push(Array.from({ length: 5 }, (_, k) => [c.x + t.y * w * (k / 4 - 0.5), c.y - t.x * w * (k / 4 - 0.5)]));
+      }
+    }
+    layers.forEach((layer, s) => {
+      const B = new Batch();
+      const at = ([x, y]) => [x, y, G.height(x, y, !s) + 0.12];
+      for (let i = 1; i < rows.length; i++) for (let k = 1; k < rows[0].length; k++) {
+        const q = [rows[i - 1][k - 1], rows[i][k - 1], rows[i][k], rows[i - 1][k]];
+        if (q.some(([x, y]) => hidden(x, y))) continue;
+        B.quad(M.get(p.mat), ...q.map(at).reverse());
+      }
+      const mesh = B.build(p.id);
+      mesh.traverse((o) => { o.castShadow = false; });
+      layer.add(mesh);
+    });
+  }
+  group.add(...layers);
+  const set = (on) => { layers[0].visible = on; layers[1].visible = !on; };
+  return { group, set };
 }
 
 /** Decks, slabs and landings that belong to remodel options. */
@@ -242,7 +293,7 @@ function brush(site, M, G) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), spots.length);
+  const m = new THREE.InstancedMesh(geo, M.get('brush'), spots.length);
   const M4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   spots.forEach(([x, y, s], i) => {
@@ -340,7 +391,7 @@ export function buildSite(model, M) {
   w.name = 'water';
   group.add(w);
 
-  group.add(buildDeck(site, M, snow), addedDecks(model, M));
+  group.add(addedDecks(model, M));
   const added = [...model.floors.filter((f) => f.variant).map((f) => f.rect), ...model.decks.flatMap((k) => [k.rect, k.steps].filter(Boolean))];
   const covered = (x, y) => added.some(([a, b, c, e]) => x > a - 0.5 && x < c + 0.5 && y > b - 0.5 && y < e + 0.5);
   const fences = new THREE.Group();
@@ -383,5 +434,12 @@ export function buildSite(model, M) {
     dry.visible = !on;
     band.material.map = on ? tex.snow : tex.bare;
   };
-  return { group, trees: trees.group, colliders, circles: trees.circles, setSnow, ground: G };
+  const ridgeColor = rm.material.color.clone();
+  /** Unlit backdrop, so it has to be dimmed by hand as daylight goes. */
+  const setDaylight = (k) => {
+    const dim = new THREE.Color('#10151d').lerp(new THREE.Color('#ffffff'), k);
+    band.material.color.copy(dim);
+    rm.material.color.copy(ridgeColor).multiply(dim);
+  };
+  return { group, trees: trees.group, colliders, circles: trees.circles, setSnow, setDaylight, ground: G };
 }

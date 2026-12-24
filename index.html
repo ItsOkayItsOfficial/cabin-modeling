@@ -19,6 +19,14 @@
       <p id="subtitle">Baseline model · winter, as photographed</p>
     </header>
 
+    <div id="compare" class="chip" hidden>
+      <div class="seg" role="group" aria-label="Before and after">
+        <button id="btn-today" type="button" aria-pressed="false" title="Show today's cabin from this viewpoint (B toggles)">Today</button>
+        <button id="btn-design" type="button" aria-pressed="true" title="Show your design from this viewpoint (B toggles)">Design</button>
+      </div>
+      <p id="compare-note" role="status"></p>
+    </div>
+
     <div id="hint" class="chip hint" role="status"></div>
     <div id="live" class="sr-only" aria-live="polite"></div>
     <div id="loading" role="status">Building the cabin…</div>
@@ -54,9 +62,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l4 4M4 20l1-4L16 5a2.1 2.1 0 0 1 3 3L8 19z" /></svg>
         <span>Remodel</span>
       </button>
-      <button id="btn-layers" type="button" aria-expanded="false" aria-controls="panel" title="Show or hide layers">
+      <button id="btn-layers" type="button" aria-expanded="false" aria-controls="panel" title="Sun, season and layers">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 13l9 5 9-5" /></svg>
-        <span>Layers</span>
+        <span>Sun &amp; layers</span>
       </button>
       <button id="btn-reset" type="button" title="Reset the view (R)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 3 6.2" /><path d="M4 18v-5h5" /></svg>

@@ -1,0 +1,361 @@
+[
+ {
+  "id": "skylight-living",
+  "name": "Living room skylights",
+  "summary": "Two, on the north slope either side of the fan.",
+  "group": "light",
+  "assumptions": [
+   "Skylights are 1′10″ × 4′ (along the plan), sized to fit between rafters 2′ apart. Rafter spacing is estimated from the tails visible at the eaves.",
+   "Under a flat or beamed ceiling each skylight gets a straight painted shaft through the attic."
+  ],
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_living_1",
+     "room": "living",
+     "rect": [
+      5.0,
+      20.8,
+      6.8,
+      24.8
+     ]
+    },
+    {
+     "id": "sky_living_2",
+     "room": "living",
+     "rect": [
+      9.0,
+      20.8,
+      10.8,
+      24.8
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-dining",
+  "name": "Dining room skylights",
+  "summary": "Two, on the north slope over the table.",
+  "group": "light",
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_dining_1",
+     "room": "dining",
+     "rect": [
+      15.0,
+      20.8,
+      16.8,
+      24.8
+     ]
+    },
+    {
+     "id": "sky_dining_2",
+     "room": "dining",
+     "rect": [
+      19.0,
+      20.8,
+      20.8,
+      24.8
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-kitchen",
+  "name": "Kitchen skylights",
+  "summary": "Two, on the north slope over the work area.",
+  "group": "light",
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_kitchen_1",
+     "room": "kitchen",
+     "rect": [
+      25.0,
+      24.8,
+      26.8,
+      28.8
+     ]
+    },
+    {
+     "id": "sky_kitchen_2",
+     "room": "kitchen",
+     "rect": [
+      31.0,
+      24.8,
+      32.8,
+      28.8
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-master",
+  "name": "Primary bedroom skylights",
+  "summary": "Two, on the sunny south slope.",
+  "group": "light",
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_master_1",
+     "room": "master",
+     "rect": [
+      5.0,
+      9.6,
+      6.8,
+      13.6
+     ]
+    },
+    {
+     "id": "sky_master_2",
+     "room": "master",
+     "rect": [
+      9.0,
+      9.6,
+      10.8,
+      13.6
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-guest",
+  "name": "Guest bedroom skylight",
+  "summary": "One, on the south slope.",
+  "group": "light",
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_guest_1",
+     "room": "guest",
+     "rect": [
+      29.0,
+      6.8,
+      30.8,
+      10.8
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-pbath",
+  "name": "Primary bath skylight",
+  "summary": "One, on the south slope over the bath mat.",
+  "group": "light",
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_pbath_1",
+     "room": "pbath",
+     "rect": [
+      19.0,
+      3.4,
+      20.8,
+      6.4
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-bath2",
+  "name": "Bath and laundry skylight",
+  "summary": "One, on the north slope.",
+  "group": "light",
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_bath2_1",
+     "room": "bath2",
+     "rect": [
+      33.0,
+      17.4,
+      34.8,
+      20.2
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-x_bed",
+  "name": "New bedroom skylights",
+  "summary": "Two, on the south slope.",
+  "group": "light",
+  "needs": [
+   "extension"
+  ],
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_x_bed_1",
+     "room": "x_bed",
+     "rect": [
+      -24.4,
+      14.8,
+      -22.6,
+      18.8
+     ]
+    },
+    {
+     "id": "sky_x_bed_2",
+     "room": "x_bed",
+     "rect": [
+      -20.4,
+      14.8,
+      -18.6,
+      18.8
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "skylight-x_hall",
+  "name": "New hallway skylight",
+  "summary": "One, on the north slope.",
+  "group": "light",
+  "needs": [
+   "extension"
+  ],
+  "add": {
+   "skylights": [
+    {
+     "id": "sky_x_hall_1",
+     "room": "x_hall",
+     "rect": [
+      -7.95,
+      18.9,
+      -6.15,
+      21.3
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "window-dining",
+  "name": "Dining room: floor-length picture window",
+  "summary": "Same width, from just above the floor to 7′2″. The console below it goes.",
+  "group": "light",
+  "assumptions": [
+   "Larger windows keep their existing position and stop below the wall plate. Header sizes are not checked."
+  ],
+  "remove": {
+   "items": [
+    "console_n"
+   ]
+  },
+  "patch": {
+   "walls": {
+    "ext_n": {
+     "openings": {
+      "win_picture": {
+       "sill": 0.5,
+       "head": 7.15
+      }
+     }
+    }
+   },
+   "items": {
+    "garland": {
+     "z": 7.1
+    }
+   }
+  }
+ },
+ {
+  "id": "window-kitchen",
+  "name": "Kitchen: window the width of the counter",
+  "summary": "11′ wide above the sink. The north upper cabinets go.",
+  "group": "light",
+  "remove": {
+   "items": [
+    "upper_nw",
+    "upper_ne",
+    "valance_n"
+   ]
+  },
+  "patch": {
+   "walls": {
+    "ext_n": {
+     "openings": {
+      "win_kitchen": {
+       "span": [
+        24.6,
+        35.7
+       ],
+       "sill": 3.4,
+       "head": 7.1,
+       "panels": 3
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "window-primary",
+  "name": "Primary bedroom: larger windows",
+  "summary": "West window lowered to seat height and widened; south window taller and wider.",
+  "group": "light",
+  "patch": {
+   "walls": {
+    "ext_w": {
+     "openings": {
+      "win_master_w": {
+       "span": [
+        4.6,
+        12.1
+       ],
+       "sill": 1.3,
+       "head": 7.15
+      }
+     }
+    },
+    "ext_s": {
+     "openings": {
+      "win_master_s": {
+       "span": [
+        4.0,
+        11.8
+       ],
+       "head": 7.15
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "window-guest",
+  "name": "Guest bedroom: larger windows",
+  "summary": "East window lowered to seat height; both windows taller.",
+  "group": "light",
+  "patch": {
+   "walls": {
+    "ext_e1": {
+     "openings": {
+      "win_guest_e": {
+       "sill": 1.3,
+       "head": 7.15
+      }
+     }
+    },
+    "ext_s": {
+     "openings": {
+      "win_guest_s": {
+       "head": 7.15
+      }
+     }
+    }
+   }
+  }
+ }
+]

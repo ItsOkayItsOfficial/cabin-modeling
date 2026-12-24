@@ -177,6 +177,36 @@
     "patch": {"walls": {"hall_e": {"openings": {"door_bath2": {"leaf": {"color": "doorWhite", "pair": true, "swing": "e", "angle": 86}}}}}}
   },
   {
+    "id": "door-deck-wide",
+    "name": "Wide sliding glass wall",
+    "summary": "Four panels, 11′4″ wide and 7′2″ high, across the living room’s north wall.",
+    "group": "doors",
+    "choice": "door-deck",
+    "choiceLabel": "Living room to deck",
+    "asBuilt": "Sliding glass door, as built",
+    "remove": {
+      "items": [
+        "kindling"
+      ]
+    },
+    "patch": {
+      "walls": {
+        "ext_n": {
+          "openings": {
+            "slider_deck": {
+              "span": [
+                1.2,
+                12.5
+              ],
+              "head": 7.15,
+              "panels": 4
+            }
+          }
+        }
+      }
+    }
+  },
+  {
     "id": "door-deck-french",
     "name": "French doors",
     "summary": "A pair of glazed doors, 6′0″ wide, opening onto the deck.",
