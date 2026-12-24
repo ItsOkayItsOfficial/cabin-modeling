@@ -1,4 +1,4 @@
-/** Edit mode: pick a wall, door or window, then drag, nudge or type. Every change goes through `viewer.setDesign`. */
+/** Edit mode: pick a wall, door, window or item, then drag, nudge or type. Every change goes through `viewer.setDesign`. */
 import * as THREE from 'three';
 import { el } from './ui.js';
 import { ENGINEER_NOTE } from './remodel.js';
@@ -7,6 +7,10 @@ import { FT, toV3 } from './viewer/units.js';
 import { editCount, wallReach } from './design.js';
 import { findOpening, fitHeight, fitSpan, isExterior, listParts, openingDistances, openingLimits, wallDistances, wallPieces } from './viewer/edits.js';
 import { formatFt, parseFt } from './viewer/length.js';
+import { catalogEntry, itemRules } from './viewer/catalog.js';
+import { itemDistances, listItems } from './viewer/items.js';
+import { extents, itemTitle } from './viewer/edits.js';
+import { itemTools } from './edit-items.js';
 
 const INCH = 1 / 12;
 const TAP = 6; // px of movement that still count as a tap
@@ -14,7 +18,7 @@ const snap = (v) => Math.round(v * 12) / 12;
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const round = (v) => Math.round(v * 1e4) / 1e4;
 const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id;
-const PLURAL = { wall: 'walls', opening: 'openings' };
+const PLURAL = { wall: 'walls', opening: 'openings', item: 'items' };
 
 export function mountEdit(viewer, store, announce, { stage, panel }) {
   const marks = new Marks(viewer, stage);
@@ -28,7 +32,8 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   let press = null;
   let nudge = 0;
   let refs = null; // panel elements
-  let parts = { walls: [], openings: [] };
+  let parts = { walls: [], openings: [], items: [] };
+  let adding = false; // the catalog is open
   let reach = null;
 
   const model = () => viewer.designed;
@@ -54,6 +59,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     return { x, y, z: (w.floorZ ?? model().floorZ) + o.sill, w: w.axis === 'x' ? len : t, d: w.axis === 'x' ? t : len, h: o.head - o.sill };
   };
   const boxesOf = (s, change) => {
+    if (s.kind === 'item') return [];
     if (s.kind === 'wall') return wallPieces(model(), s.id).map((w) => wallBox(w, change?.shift ?? 0));
     const { wall, opening } = findOpening(model(), s.id);
     return [openingBox(wall, { ...opening, ...change })];
@@ -75,8 +81,19 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     if (!on || viewer.comparing) { marks.set({}); marks.setHandles([]); return; }
     const boxes = [];
     const lines = [];
+    const around = (s, c) => { const corners = s.kind === 'item' && exists(s) && items.box(s.id); if (corners) boxes.push({ corners, class: c }); };
+    if (hover && !same(hover, selected)) around(hover, 'mark hover');
+    if (selected?.kind === 'item' && exists(selected)) {
+      around(selected, 'mark on');
+      const item = items.now(selected.id);
+      const z = items.entryOf(selected.id).obj.position.y + (itemRules(item).move === 'wall' ? 0 : viewer.mode === 'walk' ? 0.3 : 2.5);
+      if (itemRules(item).move) for (const g of itemDistances(model(), item)) if (g.dist > 0.05) {
+        const p = (n) => toV3(...(g.axis ? [g.at, n] : [n, g.at]), z);
+        lines.push({ a: p(g.from), b: p(g.to), text: formatFt(g.dist) });
+      }
+    }
     if (hover && !same(hover, selected) && exists(hover)) boxes.push(...boxesOf(hover).map((b) => ({ corners: boxCorners(b), class: 'mark hover' })));
-    if (selected && exists(selected)) {
+    if (selected && selected.kind !== 'item' && exists(selected)) {
       const fixed = selected.kind === 'wall' && parts.walls.find((p) => p.id === selected.id).fixed;
       if (live) boxes.push(...boxesOf(selected).map((b) => ({ corners: boxCorners(b), class: 'mark was' })));
       const change = selected.kind === 'wall' ? { shift: wallShift() } : live;
@@ -113,11 +130,26 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     });
     return { el: n, role };
   };
-  const grips = { move: grip('move', 'Drag to move'), start: grip('start', 'Drag to resize'), end: grip('end', 'Drag to resize') };
+  const grips = { move: grip('move', 'Drag to move'), start: grip('start', 'Drag to resize'), end: grip('end', 'Drag to resize'), carry: grip('carry', 'Drag to move'), turn: grip('turn', 'Drag to turn') };
 
   function placeHandles() {
     const list = [];
-    if (selected && exists(selected)) {
+    if (selected?.kind === 'item' && exists(selected)) {
+      const item = items.now(selected.id);
+      const { move } = itemRules(item);
+      const y = items.entryOf(selected.id).obj.position.y;
+      if (move) {
+        grips.carry.at = toV3(...item.pos, y + (move === 'wall' ? (item.size?.[1] ?? 1) / 2 : 0.4));
+        list.push(grips.carry);
+      }
+      if (move && move !== 'wall') {
+        const a = ((item.facing ?? 180) * Math.PI) / 180;
+        const half = extents({ ...item, facing: 0 })[1];
+        grips.turn.at = toV3(item.pos[0] + Math.sin(a) * (half + 0.9), item.pos[1] + Math.cos(a) * (half + 0.9), y + 0.4);
+        grips.turn.from = grips.carry.at;
+        list.push(grips.turn);
+      }
+    } else if (selected && exists(selected)) {
       if (selected.kind === 'wall') {
         const w = wallOf(selected.id);
         if (!parts.walls.find((p) => p.id === selected.id).fixed) {
@@ -150,6 +182,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), viewer.camera);
     return ray.ray;
   };
+  const items = itemTools(viewer, { marks, at: aim, commit: (...a) => commit(...a), announce });
 
   /** The part under a screen point. Walls are thin from above, so points around it are tried as well. */
   function pick(x, y, slack = 5) {
@@ -170,6 +203,8 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
         if (d < 0.02 || (best && d >= best.d)) continue;
         best = { w, d, p: hit.clone() };
       }
+      const thing = items.hit(r, Math.min(blocked + 0.05, best ? best.d + 0.04 : Infinity));
+      if (thing) return { part: { kind: 'item', id: thing.id }, point: thing.p };
       if (!best || best.d > blocked + 0.1) return null;
       const { w, p } = best;
       const along = w.axis === 'x' ? p.x / FT : -p.z / FT;
@@ -204,6 +239,13 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   function startDrag(e, role, point) {
     flush();
     if (viewer.comparing) viewer.setCompare(false);
+    if (selected.kind === 'item') {
+      const move = items.begin(e, selected.id, role);
+      if (!move) return;
+      drag = { id: e.pointerId, move, x: e.clientX, y: e.clientY };
+      track();
+      return;
+    }
     const isWall = selected.kind === 'wall';
     const w = isWall ? wallOf(selected.id) : findOpening(model(), selected.id).wall;
     const origin = (point ?? grips[role].at).clone();
@@ -211,6 +253,10 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     if (t0 === null) return;
     const o = isWall ? null : findOpening(model(), selected.id).opening;
     drag = { id: e.pointerId, role, w, origin, t0, isWall, move: isWall ? movedBy(selected.id) : 0, span: o?.span, limits: o && openingLimits(model(), selected.id) };
+    track();
+  }
+
+  function track() {
     document.body.classList.add('dragging');
     window.addEventListener('pointermove', onDrag);
     window.addEventListener('pointerup', endDrag);
@@ -219,6 +265,15 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   function onDrag(e) {
     if (e.pointerId !== drag?.id) return;
+    if (drag.move && !drag.isWall && selected.kind === 'item') {
+      // A tap that wobbles is not a drag.
+      if (!drag.going && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+      drag.going = true;
+      drag.move(e);
+      redraw();
+      syncFields();
+      return;
+    }
     const t = slide(e, drag.w, drag.isWall, drag.origin);
     if (t === null) return;
     const d = t - drag.t0;
@@ -241,7 +296,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     window.removeEventListener('pointerup', endDrag);
     window.removeEventListener('pointercancel', endDrag);
     if (e?.type === 'pointerup') flush();
-    else { live = null; redraw(); syncFields(); }
+    else { live = null; items.drop(); redraw(); syncFields(); }
   }
 
   // Seen before the camera controls on the canvas get them.
@@ -293,6 +348,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   /** Turns the values on screen into an edit, measured from the design without edits. */
   function flush() {
     clearTimeout(nudge);
+    items.flush();
     if (!live || !selected) { live = null; return; }
     const change = live;
     live = null;
@@ -345,13 +401,15 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   // With the canvas focused, arrows push the selected part the way they point on screen.
   // Esc lets go of the part first; a second press closes the panel.
   window.addEventListener('keydown', (e) => {
-    if (!on || e.key !== 'Escape' || !selected) return;
+    if (!on || e.key !== 'Escape' || (!selected && !adding)) return;
     e.stopPropagation();
     if (drag) endDrag();
-    else { flush(); select(null); }
+    else if (adding) { adding = false; renderPart(); } else { flush(); select(null); }
   }, true);
   canvas.addEventListener('keydown', (e) => {
-    if (!on || viewer.mode === 'walk' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!on || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (selected?.kind === 'item' && !viewer.comparing) { itemKey(e); return; }
+    if (viewer.mode === 'walk') return;
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!dir || !selected || viewer.comparing) return;
     e.preventDefault();
@@ -371,16 +429,81 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     later();
   });
 
+  /** Arrows push an item (not while walking, where they walk), R or the brackets turn it, Delete takes it away. */
+  function itemKey(e) {
+    const { id } = selected;
+    const { move } = itemRules(items.now(id));
+    const done = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === 'Delete' || e.key === 'Backspace') { done(); items.remove(id); return; }
+    const spin = { '[': -15, ']': 15, r: 15, R: -15 }[e.key];
+    if (spin && move) {
+      done();
+      if (move !== 'wall') { items.turn(id, spin); later(); }
+      return;
+    }
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if (!dir || viewer.mode === 'walk' || !move) return;
+    done();
+    const step = (e.shiftKey ? 6 : 1) * INCH;
+    if (move === 'wall' && dir[1]) { items.nudge(id, 0, 0, dir[1] * step); later(); return; }
+    // The plan direction that comes closest to the way the arrow points on screen.
+    const m = viewer.camera.matrixWorld.elements;
+    const right = Math.abs(m[0]) >= Math.abs(m[2]) ? [Math.sign(m[0]), 0] : [0, -Math.sign(m[2])];
+    const away = [-right[1], right[0]];
+    items.nudge(id, (right[0] * dir[0] + away[0] * dir[1]) * step, (right[1] * dir[0] + away[1] * dir[1]) * step);
+    later();
+  }
+
+  // ---------- adding ----------
+  /** The part of the picture that panel and bars leave free, in window pixels. */
+  function free() {
+    const p = panel.getBoundingClientRect();
+    const wide = p.width < innerWidth * 0.7;
+    return { left: 24, top: 70, right: wide ? p.left - 12 : innerWidth - 16, bottom: wide ? innerHeight - 80 : p.top - 8 };
+  }
+
+  function addItem(entry, from = null) {
+    flush();
+    if (viewer.comparing) viewer.setCompare(false);
+    const f = free();
+    const [cx, cy] = [(f.left + f.right) / 2, (f.top + f.bottom) / 2];
+    const yaw = viewer.camera.getWorldDirection(new THREE.Vector3());
+    const [dx, dy] = [yaw.x, -yaw.z];
+    // Turned towards the viewer, square with the house.
+    const facing = from?.item.facing ?? (Math.round((Math.atan2(-dx, -dy) * 180) / Math.PI / 90) * 90 + 360) % 360;
+    let spot = from && { pos: from.item.pos, z: from.item.z };
+    if (!spot && entry.where === 'wall') { const w = items.wallHit(aim(cx, cy)); spot = w && { pos: w.pos }; }
+    if (!spot && viewer.mode === 'walk') {
+      const l = Math.hypot(dx, dy) || 1;
+      spot = { pos: [viewer.walk.x + (dx / l) * 7, viewer.walk.y + (dy / l) * 7] };
+    }
+    if (!spot) {
+      const p = items.planeHit(aim(cx, cy), model().floorZ * FT);
+      const t = viewer.controls.target;
+      spot = { pos: p ?? [t.x / FT, -t.z / FT] };
+    }
+    const id = items.add(entry, spot, facing, from ? { look: from.edit.look, size: from.edit.size } : {});
+    if (!id) return;
+    adding = false;
+    select({ kind: 'item', id }, { say: false });
+    const at = toV3(...items.now(id).pos, items.entryOf(id).obj.position.y);
+    const s = marks.segment(at, at)?.[0];
+    const c = canvas.getBoundingClientRect();
+    if (s && s[0] + c.left > f.left && s[0] + c.left < f.right && s[1] + c.top > f.top && s[1] + c.top < f.bottom) return;
+    if (viewer.mode === 'walk') viewer.lookAt(at); else viewer.panTo(at);
+  }
+
   // ---------- selection ----------
   function select(part, { say = true } = {}) {
     flush();
     if (part && !exists(part)) part = null;
     const changed = !same(part, selected);
     selected = part;
+    if (part) adding = false;
     hover = null;
     measure();
     redraw();
-    if (refs && changed) renderPart();
+    if (refs && (changed || refs.catalog)) { renderPart(); panel.scrollTop = 0; }
     if (say && changed) announce(part ? nameOf(part) : 'Nothing selected');
   }
 
@@ -419,8 +542,19 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     fields = [];
     const { body, picker } = refs;
     picker.value = selected ? `${selected.kind}:${selected.id}` : '';
+    refs.catalog = adding;
+    refs.add.hidden = adding;
+    if (adding) {
+      body.replaceChildren(...items.catalog(addItem, () => { adding = false; renderPart(); }));
+      return;
+    }
     if (!selected) {
-      body.replaceChildren(el('p', { text: 'Tap a wall, door or window in the model, or pick one from the list. Then drag it, use the arrow keys, or type a size.' }));
+      body.replaceChildren(el('p', { text: 'Tap a wall, door, window or piece of furniture in the model, or pick one from the list. Then drag it, use the arrow keys, or type a size.' }));
+      return;
+    }
+    if (selected.kind === 'item') {
+      body.replaceChildren(...items.panel(selected.id, { length, fields, later, another: (entry, item, edit) => addItem(entry, { item, edit }) }), ...trouble(selected));
+      syncFields();
       return;
     }
     const out = [];
@@ -462,6 +596,8 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     syncFields();
   }
 
+  const trouble = (s) => viewer.report.filter((r) => r.kind === s.kind && r.id === s.id).map((r) => el('p', { class: 'why', text: r.text }));
+
   function renderPicker() {
     const { picker } = refs;
     const group = (label, list) => el('optgroup', { label }, ...list.map((p) => el('option', { value: `${p.kind}:${p.id}`, text: p.name.replace(/^(Wall|Window) · /, '') })));
@@ -471,19 +607,30 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
       group('Inside walls', parts.walls.filter((p) => !p.fixed)),
       group('Doors and openings', parts.openings.filter((p) => !isWindow(p))),
       group('Windows', parts.openings.filter(isWindow)),
-      group('Walls that stay put', parts.walls.filter((p) => p.fixed))
+      group('Walls that stay put', parts.walls.filter((p) => p.fixed)),
+      ...[...new Set(parts.items.map((p) => p.place))].map((place) => group(`Items · ${place}`, parts.items.filter((p) => p.place === place)))
     );
+  }
+
+  /** What to call a part that is not in the model at the moment. */
+  function lostName({ kind, id }, edit) {
+    if (kind !== 'item') return `${kind === 'wall' ? 'Wall' : 'Opening'} “${id}”`;
+    const item = viewer.plain.items.find((i) => i.id === id) ?? viewer.baseModel.items.find((i) => i.id === id);
+    const t = item ? itemTitle(item) : catalogEntry(edit.type)?.name ?? `Item “${edit.type ?? id}”`;
+    return `${t[0].toUpperCase()}${t.slice(1)}${edit.removed ? ' · removed' : ''}`;
   }
 
   function renderChanges() {
     const rows = [];
-    for (const kind of ['walls', 'openings']) for (const id of Object.keys(viewer.design.edits[kind])) {
-      const part = { kind: kind === 'walls' ? 'wall' : 'opening', id };
+    for (const kind of ['walls', 'openings', 'items']) for (const id of Object.keys(viewer.design.edits[kind])) {
+      const part = { kind: { walls: 'wall', openings: 'opening', items: 'item' }[kind], id };
+      const edit = viewer.design.edits[kind][id];
+      const added = kind === 'items' && !!edit.type;
       const known = exists(part);
       const trouble = viewer.report.find((r) => r.kind === part.kind && r.id === id);
       rows.push(el('li', {},
-        known ? el('button', { type: 'button', class: 'link', text: nameOf(part), onclick: () => select(part) }) : el('span', { text: `${part.kind === 'wall' ? 'Wall' : 'Opening'} “${id}”` }),
-        el('button', { type: 'button', class: 'small', text: 'Put back', 'aria-label': `Put back ${nameOf(part)}`, onclick: () => commit(kind, id, null, 'Put back') }),
+        known ? el('button', { type: 'button', class: 'link', text: `${nameOf(part)}${added ? ' · added' : ''}`, onclick: () => select(part) }) : el('span', { text: lostName(part, edit) }),
+        el('button', { type: 'button', class: 'small', text: added ? 'Remove' : 'Put back', 'aria-label': `${added ? 'Remove' : 'Put back'} ${known ? nameOf(part) : lostName(part, edit)}`, onclick: () => commit(kind, id, null, added ? 'Remove item' : 'Put back') }),
         trouble && el('span', { class: 'why', text: trouble.text })));
     }
     const notes = viewer.report.filter((r) => r.kind === 'note').map((r) => el('li', {}, el('span', { class: 'why', text: r.text })));
@@ -492,7 +639,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   }
 
   function sync() {
-    parts = listParts(model());
+    parts = { ...listParts(model()), items: listItems(model()) };
     if (selected && !exists(selected)) selected = null;
     live = null;
     measure();
@@ -509,9 +656,8 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   /** Part of the window that the panel and the bars leave free. */
   function plan() {
-    const p = panel.getBoundingClientRect();
-    const wide = p.width < innerWidth * 0.7;
-    viewer.goToPlan({ left: 24, top: 70, right: wide ? innerWidth - p.left + 12 : 16, bottom: wide ? 80 : innerHeight - p.top + 8 });
+    const f = free();
+    viewer.goToPlan({ left: f.left, top: f.top, right: innerWidth - f.right, bottom: innerHeight - f.bottom });
   }
 
   function start() {
@@ -525,6 +671,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   function stop() {
     flush();
     if (drag) endDrag();
+    adding = false;
     on = false;
     refs = null;
     selected = hover = null;
@@ -535,10 +682,12 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   function content(history, close) {
     const picker = el('select', { id: 'edit-part', onchange: (e) => { const [kind, id] = e.target.value.split(':'); select(id ? { kind, id } : null); } });
-    refs = { picker, body: el('div'), changes: el('div'), syncHistory: history.sync };
+    const add = el('button', { type: 'button', class: 'line add', text: '+ Add furniture or landscaping', onclick: () => { select(null, { say: false }); adding = true; renderPart(); panel.scrollTop = 0; refs.body.querySelector('.tabs button[aria-pressed=true]')?.focus({ preventScroll: true }); } });
+    refs = { add, picker, body: el('div'), changes: el('div'), syncHistory: history.sync };
     return [
       el('div', { class: 'head' }, el('h2', { text: 'Edit' }), ...history.buttons, el('button', { type: 'button', 'aria-label': 'Close edit panel', text: '✕', onclick: close })),
-      el('div', { class: 'pick' }, el('label', { for: 'edit-part', text: 'Wall, door or window' }), picker),
+      el('div', { class: 'pick' }, el('label', { for: 'edit-part', text: 'Selected' }), picker),
+      add,
       refs.body,
       refs.changes,
       el('div', { class: 'acts' }, el('button', { type: 'button', class: 'line', text: 'Plan view', onclick: plan })),

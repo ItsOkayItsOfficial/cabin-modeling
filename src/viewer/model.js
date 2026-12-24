@@ -6,12 +6,13 @@ import { buildRoofs } from './roof.js';
 import { buildCeilings } from './ceilings.js';
 import { BUILDERS } from './furniture.js';
 import { VEHICLES } from './vehicles.js';
+import { EXTRAS } from './extras.js';
 import { FOOTPRINT } from './edits.js';
 import { buildSite, buildDeck, buildPaths, buildChimney } from './site.js';
 
-const REGISTRY = { ...BUILDERS, ...VEHICLES };
+const REGISTRY = { ...BUILDERS, ...VEHICLES, ...EXTRAS };
 
-const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign', 'closetRod', 'entrySoffit', 'pendant', 'openShelf', 'porchRoof', 'shrub', 'grassClump']);
+const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign', 'closetRod', 'entrySoffit', 'pendant', 'openShelf', 'porchRoof', 'shrub', 'grassClump', 'flowers', 'pathLight', 'zither']);
 
 const PARTS = ['walls', 'rooms', 'floors', 'roofs', 'items', 'decks', 'skylights', 'paths'];
 
@@ -127,6 +128,17 @@ function tint(group, M) {
   });
 }
 
+/** One item on its own, without its snow, for the pictures in the catalog. */
+export function buildItem(item, M) {
+  const g = new THREE.Group();
+  REGISTRY[item.type](g, item, M);
+  const snow = [];
+  g.traverse((o) => { if (o.userData.snow) snow.push(o); });
+  for (const o of snow) { o.removeFromParent(); o.geometry?.dispose(); }
+  g.rotation.y = yawFromFacing(item.facing ?? 180);
+  return g;
+}
+
 /** Builds every mesh for a (possibly variant-merged) model. Geometry is authored in feet; `root` scales it to metres. */
 export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
   const root = new THREE.Group();
@@ -153,6 +165,16 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
 
   const ceilings = buildCeilings(model, M);
   roofGroup.add(ceilings.group);
+
+  /** Height of what an item stands on: [with snow, without]. Only what a design puts on open ground follows the snow. */
+  const floorAt = (item) => {
+    const [x, y] = item.pos;
+    const room = rooms.get(item.room);
+    const fixed = item.floorZ ?? (room ? (room.floorZ ?? model.floorZ) : item.on === 'deck' ? model.site.deck.z : item.z != null && !item.placed ? model.floorZ : site.ground.driveD(x, y) < 0.5 ? model.site.driveway.z : null);
+    if (fixed != null) return [fixed, fixed];
+    if (!item.placed || site.ground.houseD(x, y) < 4) return Array(2).fill(Math.max(-0.45, site.ground.height(x, y)));
+    return [site.ground.height(x, y), site.ground.height(x, y, false)];
+  };
 
   const place = (raw, parentHouse, parentRoof) => {
     const item = ceilings.fit(raw);
@@ -182,13 +204,12 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     if (snowGroup) g.add(snowGroup);
     if (dryGroup) g.add(dryGroup);
     const [x, y] = item.pos;
-    const room = rooms.get(item.room);
-    const floor = item.floorZ ?? (room ? (room.floorZ ?? model.floorZ) : item.on === 'deck' ? model.site.deck.z : item.z != null ? model.floorZ : site.ground.driveD(x, y) < 0.5 ? model.site.driveway.z : Math.max(-0.45, site.ground.height(x, y)));
+    const [floor, bare] = floorAt(item);
     const z = item.ceiling ? floor + model.ceilingHeight - (item.drop ?? 0) : floor + (item.z ?? 0);
     g.position.set(x, z, -y);
     g.rotation.y = yawFromFacing(item.facing ?? 180);
     (item.ceiling || item.lift ? parentRoof : parentHouse).add(g);
-    registry.push({ obj: g, snow: snowGroup, dry: dryGroup, layer: item.layer ?? 'furnishings', item });
+    registry.push({ obj: g, snow: snowGroup, dry: dryGroup, layer: item.layer ?? 'furnishings', item, raw: JSON.stringify(raw), heights: bare !== floor && [bare, floor].map((v) => v + (item.z ?? 0)) });
     if (item.light) lights.push({ item, z: z + (item.ceiling ? -1.1 : item.type === 'lampTable' ? 4.1 : 0) });
     if (!item.ceiling && !NO_BLOCK.has(item.type) && (item.z ?? 0) < 1.5) {
       const s = FOOTPRINT[item.type] ?? item.size;
@@ -196,6 +217,7 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     }
   };
 
+  const homes = new Map();
   const own = (k, id) => model[k].filter((e) => (e.variant ?? 'base') === id);
   const ids = ['base', ...new Set(PARTS.flatMap((k) => model[k].map((e) => e.variant).filter(Boolean)))];
   for (const id of ids) {
@@ -215,6 +237,7 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     if (highlight && id !== 'base') { tint(house, M); tint(upper, M); }
     root.add(house);
     roofGroup.add(upper);
+    homes.set(id, [house, upper]);
   }
   root.add(buildChimney(model, M));
 
@@ -224,7 +247,7 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
   }));
 
   return {
-    root, roofGroup, site, siteKey, registry, colliders, obbs, labels, lights, standZ,
+    root, roofGroup, site, floorAt, siteKey, registry, colliders, obbs, labels, lights, standZ,
     circles: site.circles,
     trees: site.trees,
     setDaylight: site.setDaylight,
@@ -234,9 +257,29 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
       for (const r of registry) {
         if (r.snow) r.snow.visible = on;
         if (r.dry) r.dry.visible = !on;
+        if (r.heights) r.obj.position.y = r.heights[on ? 1 : 0];
       }
       deck.snow.visible = on;
       paths.set(on);
+    },
+    /** Swaps only the items that differ in `next`, a model whose house is the same as this one's. */
+    updateItems(next) {
+      const want = new Map(next.items.map((i) => [i.id, i]));
+      const drop = (list, idOf, out) => { for (let k = list.length - 1; k >= 0; k--) if (out.has(idOf(list[k]))) list.splice(k, 1); };
+      const out = new Set();
+      for (const r of registry) {
+        const i = want.get(r.item.id);
+        if (i && JSON.stringify(i) === r.raw) want.delete(r.item.id);
+        else {
+          out.add(r.item.id);
+          r.obj.removeFromParent();
+          r.obj.traverse((o) => o.geometry?.dispose());
+        }
+      }
+      drop(registry, (r) => r.item.id, out);
+      drop(obbs, (b) => b.id, out);
+      drop(lights, (l) => l.item.id, out);
+      for (const i of want.values()) place(i, ...(homes.get(i.variant) ?? homes.get('base')));
     },
     /** Frees everything still attached. Grounds taken over by the next build have already moved to its root. */
     dispose() {

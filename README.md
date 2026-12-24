@@ -17,7 +17,7 @@ The file describes the inside of a private home: room layout, doors, furnishings
 | Switch mode | Orbit / Walk | `M` |
 | Lift the roof | Lift roof | `L` |
 | Before and after | Today / Design | `B` |
-| Edit | Edit; tap a part, then drag it | arrows 1″, `Shift` + arrows 6″ |
+| Edit | Edit; tap a part, then drag it | arrows 1″, `Shift` + arrows 6″; for items `[` `]` turn, `Delete` removes |
 | Undo and redo | in the Edit, Remodel and Designs panels | `Ctrl` + `Z`, `Ctrl` + `Shift` + `Z` |
 | Reset | Reset | `R` |
 | Help and accuracy notes | About | `H` |
@@ -53,6 +53,18 @@ New sizes, materials and plants are assumptions, listed in each section of the p
 
 Moving a wall here is a visual idea, not an engineering check.
 
+## Furniture and landscaping
+
+**+ Add furniture or landscaping** in the Edit panel opens a catalog of 51 items: seating, tables, beds and storage, rugs, lamps and pictures, patio furniture, and garden pieces. Tap one and it lands at a free place near the middle of the view, or ahead of you when walking.
+
+- Drag an item to move it, or its white handle to turn it. Shift turns by single degrees instead of 15. Dragging lines it up with walls; hold Alt to place it freely.
+- On the keyboard: arrows push it, `[` `]` or `R` turn it, `Delete` removes it.
+- Many items have several finishes, and some can be resized. Pictures, mirrors and televisions slide along walls.
+- The cabin's own furniture, trees and vehicles can be moved or removed too, and put back from the Changes list. Kitchen and bath fixtures, stairs, ceiling fans and lights stay where they are.
+- Items block your way when walking, and gather snow or not with the season.
+
+All catalog items are drawn by code in this repository. No third-party models are used, and the sizes are typical ones rather than real products.
+
 ## Designs
 
 The title in the corner opens **Designs**. Changing anything starts a design, saved in this browser as you go. Today's cabin is always first in the list and cannot be changed.
@@ -84,9 +96,10 @@ npm run build    # rebuilds share/3-e-ponderosa-drive.html
 |---|---|
 | `model/baseline.json` | The property: walls, openings, roofs, rooms, items, site, colours. No code. |
 | `model/variants/` | Remodel options, as overlays on the baseline. |
-| `model/designs/` | A sample design. |
+| `model/designs/` | Two sample designs. |
 | `src/design.js`, `src/viewer/edits.js` | The design format, and how edits change the model. Used by the app, the tests and `check-design`. |
-| `src/edit.js`, `src/designs.js`, `src/store.js`, `src/share.js` | Edit mode, the Designs panel, saving, links and files. |
+| `src/viewer/catalog.js`, `src/viewer/items.js`, `src/viewer/extras.js` | The catalog, how items are placed, and how the new ones are drawn. |
+| `src/edit.js`, `src/edit-items.js`, `src/designs.js`, `src/store.js`, `src/share.js` | Edit mode, the Designs panel, saving, links and files. |
 | `src/viewer/` | Turns model data into geometry; camera, walking and lighting. |
 | `src/ui.js`, `src/remodel.js` | Toolbar and panels. |
 

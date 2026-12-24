@@ -233,10 +233,26 @@ button[aria-pressed='true']:hover, button[aria-expanded='true']:hover { backgrou
 .grip.start, .grip.end { width: 32px; margin-left: -16px; }
 .grip.start::before, .grip.end::before { width: 9px; height: 22px; border-radius: 4px; transform: rotate(var(--turn, 0)); }
 .grip.start::after, .grip.end::after { content: ''; }
+.grip.carry::after { content: '✥'; }
+.grip.turn::after { content: '↻'; font-size: 16px; }
+.grip.turn::before { background: #fff; }
+.grip.turn::after { color: #20170a; }
 body.dragging, body.dragging .grip, body.dragging #view { cursor: grabbing; }
 body.editing #view.over { cursor: pointer; }
 body.editing #labels { display: none; }
 
+.panel .add { width: 100%; justify-content: center; margin: 6px 0; }
+.panel .add[hidden] { display: none; }
+.panel .turn { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px; font-size: 13px; }
+.panel .tabs { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 8px; }
+.panel .tabs button, .panel .looks button { min-height: 34px; padding: 0 10px; font-size: 12.5px; }
+.panel [aria-pressed='true'].line { color: var(--ink); border-color: var(--accent); background: rgba(233, 184, 114, 0.24); }
+.panel .looks { display: flex; flex-wrap: wrap; gap: 5px; border: 0; margin: 6px 0 0; padding: 0; }
+.panel .looks legend { padding: 0 2px 4px; font-size: 13px; }
+.panel .looks .swatch { width: 14px; height: 14px; }
+.panel .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.panel .cards button { display: block; padding: 0 0 5px; border-color: var(--line); overflow: hidden; background: rgba(255, 255, 255, 0.04); font-size: 12px; line-height: 1.2; white-space: normal; text-align: center; }
+.panel .cards canvas { display: block; width: 100%; aspect-ratio: 1; margin-bottom: 4px; background: #d9d6cf; }
 .panel .head .icon { padding: 0 8px; }
 button[aria-disabled='true'] { opacity: 0.35; cursor: default; }
 .panel input[type='text'] {
@@ -286,7 +302,10 @@ button[aria-disabled='true'] { opacity: 0.35; cursor: default; }
   .panel select, .panel input[type='text'] { min-height: 42px; font-size: 16px; }
   .panel .len { grid-template-columns: 1fr 42px 86px 42px; }
   .panel .len button { min-height: 42px; }
-  .panel .link, .panel .small { min-height: 40px; }
+  .panel .link, .panel .small, .panel .tabs button, .panel .looks button { min-height: 40px; }
+  .panel .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .panel .tabs button { flex: none; }
+  .panel .cards { grid-template-columns: repeat(4, 1fr); }
 }
 @media (max-width: 440px) {
   /* Icons only; labels stay available to assistive technology. */

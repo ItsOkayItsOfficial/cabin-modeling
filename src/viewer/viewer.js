@@ -4,9 +4,10 @@ import { FT, toV3, cameraYawFromFacing } from './units.js';
 import { Materials } from './materials.js';
 import { buildModel, indoors, roomAt } from './model.js';
 import { resolveOptions } from './options.js';
-import { applyDesign, contentKey, editCount, emptyDesign } from '../design.js';
+import { applyDesign, contentKey, editCount, sameHouse, emptyDesign } from '../design.js';
 import { makeSky } from './sky.js';
 import { OcclusionRenderer } from './occlusion.js';
+import { Thumbs } from './thumbs.js';
 import { SEASONS, dayLength, lightFor, sunPosition } from './sun.js';
 
 const LIFT = 26; // feet the roof rises before it is hidden
@@ -104,6 +105,7 @@ export class CabinViewer {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, minDistance: 2.5, maxDistance: 120, maxPolarAngle: Math.PI * 0.497, screenSpacePanning: false });
 
     this.occlusion = new OcclusionRenderer(r);
+    this.thumbs = new Thumbs(this);
 
     this.content = null;
     this.reasons = resolveOptions(variantDefs, []).reasons;
@@ -129,12 +131,17 @@ export class CabinViewer {
     return this.merged;
   }
 
-  rebuild() {
+  rebuild({ itemsOnly = false } = {}) {
     const old = this.content;
     const built = applyDesign(this.baseModel, this.variantDefs, this.comparing ? emptyDesign() : this.design);
     this.merged = built.model;
     // `plain` is the design without its free-form edits, which are measured from it.
     if (!this.comparing) Object.assign(this, { report: built.report, plain: built.plain });
+    if (itemsOnly) {
+      old.updateItems(this.merged);
+      this.show();
+      return;
+    }
     this.mats.setFinish(this.merged.finish);
     this.content = buildModel(this.merged, this.mats, { highlight: this.highlight, reuse: old });
     if (old) {
@@ -223,7 +230,7 @@ export class CabinViewer {
     Object.assign(this, { design, wanted, activeVariants: active, reasons });
     if (same) this.emit('rebuilt', this.merged);
     else {
-      this.rebuild();
+      this.rebuild({ itemsOnly: !this.highlight && sameHouse(design, before) });
       if (this.mode === 'walk') {
         this.collide(this.walk);
         this.applyWalkCamera();
@@ -394,6 +401,22 @@ export class CabinViewer {
       return;
     }
     this.flight = { t: 0, dur: 1.1, p0: this.camera.position.clone(), p1: pos, t0: this.controls.target.clone(), t1: target };
+  }
+
+  /** Turns the walker's head towards `point`. */
+  lookAt(point) {
+    const d = point.clone().sub(this.camera.position);
+    this.walk.yaw = Math.atan2(-d.x, -d.z);
+    this.walk.pitch = Math.max(-0.9, Math.min(0.5, Math.atan2(d.y, Math.hypot(d.x, d.z)) * 0.6));
+    this.applyWalkCamera();
+    this.invalidate();
+  }
+
+  /** Slides the orbit view so that `point` is in the middle, without turning it. */
+  panTo(point) {
+    const { target } = this.controls;
+    const d = point.clone().sub(target);
+    this.flight = { t: 0, dur: this.reducedMotion ? 0.01 : 0.6, p0: this.camera.position.clone(), p1: this.camera.position.clone().add(d), t0: target.clone(), t1: point.clone() };
   }
 
   /** Straight down on the house with the roof lifted, fitted to the part of the window that `inset` (pixels) leaves free. */
@@ -727,6 +750,7 @@ export class CabinViewer {
     this.updateLamps(dt);
     this.cullInterior();
 
+    this.thumbs.step();
     this.present(now, raw);
     this.emit('frame');
   }

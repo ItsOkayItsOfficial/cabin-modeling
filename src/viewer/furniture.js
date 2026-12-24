@@ -35,7 +35,7 @@ function drape(g, mat, rx, rz, top, drop, square = 0) {
   m.castShadow = m.receiveShadow = true;
   g.add(m);
 }
-function leafMesh(g, mat, p, n) {
+export function leafMesh(g, mat, p, n) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
@@ -68,7 +68,7 @@ const shaker = (g, M, mat, w, h, x, y, z, o = {}) => {
   if (o.pull === 'h') { box(g, k, Math.min(0.55, w * 0.5), 0.05, 0.05, x, y + h / 2, z + 0.16); for (const e of [-0.18, 0.18]) box(g, k, 0.04, 0.04, 0.1, x + e, y + h / 2, z + 0.11); }
   if (o.pull === 'l' || o.pull === 'r') { const px = x + (o.pull === 'l' ? -1 : 1) * (w / 2 - 0.13); const py = o.top ? y + h - 0.85 : y + 0.22; box(g, k, 0.05, 0.6, 0.05, px, py, z + 0.16); for (const e of [0.08, 0.5]) box(g, k, 0.04, 0.04, 0.1, px, py + e, z + 0.11); }
 };
-const pillow = (g, mat, w, h, d, x, y, z, rx, ry = 0, rz = 0) => {
+export const pillow = (g, mat, w, h, d, x, y, z, rx, ry = 0, rz = 0) => {
   const geo = new THREE.SphereGeometry(0.5, 24, 16);
   const p = geo.attributes.position;
   const sq = (v) => Math.sign(v) * Math.pow(Math.abs(v) * 2, 0.45) / 2;
@@ -90,7 +90,7 @@ const pillow = (g, mat, w, h, d, x, y, z, rx, ry = 0, rz = 0) => {
 const shade = (g, M, r0, r1, h, y, mat = 'shade') => { cyl(g, M.get(mat), r0, r1, h, 0, y, 0, { open: true, seg: 28 }); sph(g, M.get('glow'), 0.13, 0, y + h * 0.4, 0, { cast: false }); };
 const crystalStem = (g, M, y0, h) => { const m = M.c('#c9d2d6', 0.08, 0.35); sph(g, m, 0.13, 0, y0 + 0.14, 0); sph(g, m, 0.1, 0, y0 + 0.34, 0); cyl(g, m, 0.045, 0.045, h - 0.5, 0, y0 + 0.42, 0, { seg: 10 }); sph(g, M.get('chrome'), 0.07, 0, y0 + h - 0.05, 0); };
 const twoSided = new Map();
-const leaves = (g, base, n, R, x, y, z, seed, up = 0.7) => {
+export const leaves = (g, base, n, R, x, y, z, seed, up = 0.7) => {
   if (!twoSided.has(base)) twoSided.set(base, Object.assign(base.clone(), { side: THREE.DoubleSide }));
   const mat = twoSided.get(base);
   const r = mulberry32(seed);
@@ -108,7 +108,7 @@ const leaves = (g, base, n, R, x, y, z, seed, up = 0.7) => {
     g.add(m);
   }
 };
-const snowCap = (g, M, w, d, x, y, z) => { const b = box(g, M.get('snowTop'), w, 0.26, d, x, y, z, { r: 0.12 }); b.userData.snow = true; };
+export const snowCap = (g, M, w, d, x, y, z) => { const b = box(g, M.get('snowTop'), w, 0.26, d, x, y, z, { r: 0.12 }); b.userData.snow = true; };
 
 export const BUILDERS = {
   // ---------- soft seating ----------

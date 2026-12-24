@@ -2,7 +2,7 @@
 
 A design is a small JSON file listing what differs from the cabin as built. It never contains the cabin itself, so nothing in it can change `model/baseline.json`. The app saves, shares and opens designs in this format, and a person or an AI can write one directly.
 
-[model/designs/bright-living-room.cabin.json](../model/designs/bright-living-room.cabin.json) is a complete example written by hand.
+[model/designs/bright-living-room.cabin.json](../model/designs/bright-living-room.cabin.json) changes the house, and [model/designs/fire-circle.cabin.json](../model/designs/fire-circle.cabin.json) changes furniture and landscaping. Both were written by hand.
 
 ## Write one
 
@@ -14,12 +14,17 @@ A design is a small JSON file listing what differs from the cabin as built. It n
 ```json
 {
   "format": "cabin-design",
-  "version": 1,
+  "version": 2,
   "name": "Deeper closet",
   "options": ["ceiling-living-open", "skylight-living"],
   "edits": {
     "walls": { "mas_closet": { "move": -3 } },
-    "openings": { "win_picture": { "width": 10, "sill": 1.5 } }
+    "openings": { "win_picture": { "width": 10, "sill": 1.5 } },
+    "items": {
+      "sofa": { "removed": true },
+      "new_sofa": { "type": "sofa", "pos": [9, 20], "facing": 0, "look": "forest" },
+      "new_firepit": { "type": "fire-pit", "pos": [72, -22] }
+    }
   }
 }
 ```
@@ -29,19 +34,45 @@ A design is a small JSON file listing what differs from the cabin as built. It n
 | Field | | Meaning |
 |---|---|---|
 | `format` | required | Always `"cabin-design"`. |
-| `version` | required | `1`. |
+| `version` | required | `2`, or `1` for a design without `edits.items`. |
 | `name` | optional | Up to 80 characters. |
 | `notes` | optional | Up to 2,000 characters, shown as plain text. |
 | `baseline` | optional | `{id, rev}` of the house model the design was made for. The app writes it. Leave it out when writing by hand. |
 | `options` | optional | Ids of Remodel options, in the order they were chosen. |
 | `edits.walls` | optional | `{wallId: {move}}` |
 | `edits.openings` | optional | `{openingId: {move, width, sill, head}}`; give only what changes. |
+| `edits.items` | optional | Furniture and landscaping, by item id. See [Items](#items). |
 
 All lengths are decimal feet.
 
 - `move` is measured from where the part stands with the same options and no edits. Positive is north or east, negative south or west.
 - `width` is the new clear width, not a difference. `sill` and `head` are the new heights of the bottom and top above the floor. `sill` only affects windows.
 - When a wall moves, everything joined to it follows, so an opening in a joined wall needs no edit of its own.
+
+## Items
+
+`npm run check-design -- --ids` lists everything already in the cabin, and the catalog with sizes and looks.
+
+**Something already there** is named by its id. Give `{"removed": true}`, or any of `pos`, `facing` and `z`.
+
+**Something new** needs an id starting with `new_`, of your choice:
+
+| Field | | Meaning |
+|---|---|---|
+| `type` | required | Id of a catalog entry. |
+| `pos` | required | `[x, y]` of its centre in feet: x to the east, y to the north, from the house's south-west corner. x runs from -60 to 120, y from -125 to 95. |
+| `facing` | optional | Compass direction its front points: 0 north, 90 east, 180 south (the default), 270 west. |
+| `look` | optional | One of the entry's looks. The first is used if left out. |
+| `size` | optional | `[width, depth]`, or `[width, height]` for things on a wall, within the entry's limits. |
+| `z` | optional | Height of the bottom above the floor, for things on a wall only. |
+| `room` | optional | Give it when the item stands in a room that an option adds, such as `x_bed`. It then waits while that option is off. |
+
+- The app works out what an item stands on: a floor, a deck, or the ground with or without snow.
+- Entries marked `wall` are put against the nearest wall face. Entries marked `ground` need open ground.
+- Rooms' `floors` and walls in `model/baseline.json` give the coordinates to aim for.
+- Moving furniture carries what stands on it. Removing it removes that too.
+- Kitchen and bath fixtures, stairs, ceiling fans and lights cannot be moved or removed. Remodel options change some of them.
+- An item put into a wall is moved out of it, and the message says how far. Items in each other's way, or in a doorway, are allowed and noted.
 
 ## Errors and warnings
 
@@ -51,7 +82,8 @@ All lengths are decimal feet.
 
 - an option or part id this cabin does not have;
 - an option that clashes with another, or waits for one that is off;
-- a wall or opening that an option removes. The edit returns when that option is turned off;
+- a catalog entry, look or size this version of the app does not have;
+- a wall, opening or item that an option removes. The edit returns when that option is turned off;
 - a wall that cannot go as far as asked. It goes as far as it can, and the message says what stops it;
 - a `baseline` that differs from the current model.
 
@@ -75,4 +107,4 @@ These are visual studies. The format does not know which walls carry load.
 
 ## Changing the format
 
-`src/design.js` reads, checks and applies designs for both the app and the checker. Raise `VERSION` when older apps could not read a file correctly, and keep reading older versions.
+`src/design.js` reads, checks and applies designs for both the app and the checker. Version 2 added `edits.items`; designs without items are still written as version 1, so older copies of the app can open them. Raise `VERSION` when older apps could not read a file correctly, and keep reading older versions. Catalog entries live in `src/viewer/catalog.js`; saved designs name them, so an entry or look may be redrawn but not renamed or removed.

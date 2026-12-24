@@ -3,6 +3,7 @@
  * tests and `npm run check-design` share the same rules. Edits run on the model that the remodel options produced.
  */
 import { formatFt } from './length.js';
+import { applyItems, covers, itemNotes } from './items.js';
 
 const PLAIN = new Set(['siding', 'garageDrywall', 'studs']);
 const JOIN = 0.35; // how far apart two wall ends can be and still count as joined
@@ -23,18 +24,18 @@ export const FOOTPRINT = {
 };
 const SMALL = { caneChair: [1.6, 1.7], bookTower: [1, 1], plant: [1, 1], archLamp: [1, 1], basketRack: [1.2, 1], kindling: [1.5, 1.2], bucket: [1, 1], ceilingFan: [1.6, 1.6], flushLight: [1.2, 1.2], pendant: [1, 1] };
 /** Flat things on a wall: `size` is width by height, and `pos` lies on the wall face. */
-const HUNG = new Set(['frame', 'tv', 'barLight', 'towelBar', 'stocking', 'star', 'zither', 'garland', 'stringOrnaments', 'sign', 'duck', 'wallShelf', 'curtains', 'valance', 'openShelf', 'barnLight']);
+export const HUNG = new Set(['frame', 'tv', 'barLight', 'towelBar', 'stocking', 'star', 'zither', 'garland', 'stringOrnaments', 'sign', 'duck', 'wallShelf', 'curtains', 'valance', 'openShelf', 'barnLight']);
 /** Furniture that blocks the view at eye level. */
-const TALL = new Set(['fridge', 'bookcase', 'hutch', 'shower']);
+const TALL = new Set(['fridge', 'bookcase', 'hutch', 'shower', 'wardrobe', 'bunkBed', 'shed']);
 const WINDOW_DRESSING = new Set(['curtains', 'valance']);
 const DOORSTEP = new Set(['landing', 'brickStep']);
 
 export const baseId = (id) => id.split('~')[0];
-const overlap = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
+export const overlap = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const rad = (deg) => (deg * Math.PI) / 180;
-const N = (w) => (w.axis === 'x' ? 1 : 0); // index of the coordinate across the wall
-const U = (w) => 1 - N(w); // index of the coordinate along it
+export const N = (w) => (w.axis === 'x' ? 1 : 0); // index of the coordinate across the wall
+export const U = (w) => 1 - N(w); // index of the coordinate along it
 const listFor = (w, side) => {
   const [lo, hi] = w.axis === 'x' ? [w.faces.s, w.faces.n] : [w.faces.w, w.faces.e];
   const flip = PLAIN.has(lo) && !PLAIN.has(hi);
@@ -47,7 +48,7 @@ const finishAt = (w, side, a) => {
 
 export const isExterior = (w) => Object.values(w.faces).some((f) => PLAIN.has(f));
 const rectsOf = (r) => [r.rect, ...(r.rects ?? [])];
-const roomAt = (model, x, y) => model.rooms.find((r) => rectsOf(r).some(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d));
+export const roomAt = (model, x, y) => model.rooms.find((r) => rectsOf(r).some(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d));
 
 /** Half extents of an item along x and y, allowing for the way it faces. */
 export function extents(item) {
@@ -376,13 +377,13 @@ function viewAhead(model, [x, y], facing) {
 }
 
 /** Finds another place to stand in rooms where a moved wall now blocks the view. */
-function restand(model, before) {
+function restand(model, before, placed = []) {
   for (const room of model.rooms) {
     if (!room.spawn) continue;
     const was = before.get(room.id);
     const now = viewAhead(model, room.spawn.pos, room.spawn.facing);
-    if (now >= Math.min(was * 0.75, 8)) continue;
-    let best = { score: now < 2 ? -Infinity : now - 1 };
+    if (now >= Math.min(was * 0.75, 8) && !covers(placed, room.spawn.pos)) continue;
+    let best = { score: now < 2 || covers(placed, room.spawn.pos) ? -Infinity : now - 1 };
     for (const [a, b, c, d] of rectsOf(room)) {
       for (const fx of [0.15, 0.32, 0.5, 0.68, 0.85]) for (const fy of [0.15, 0.32, 0.5, 0.68, 0.85]) {
         const pos = [clamp(a + (c - a) * fx, Math.min(a + 1.4, (a + c) / 2), Math.max(c - 1.4, (a + c) / 2)), clamp(b + (d - b) * fy, Math.min(b + 1.4, (b + d) / 2), Math.max(d - 1.4, (b + d) / 2))];
@@ -544,7 +545,7 @@ export function wantedOpening(o, edit) {
 }
 
 /**
- * Applies `{walls: {id: {move}}, openings: {id: {move, width, sill, head}}}` to a merged model, in place. Edits can
+ * Applies `{walls: {id: {move}}, openings: {id: {move, width, sill, head}}, items: {id: …}}` to a merged model, in place. Edits can
  * make room for each other, so they advance in rounds until nothing moves. Returns what could not be done in full.
  */
 export function applyEdits(model, edits = {}, missing = () => 'It is not part of this design at the moment.') {
@@ -613,21 +614,24 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
     });
     report.push({ kind: 'note', id: 'pushed', level: 'note', text: `Moved out of the way of a wall: ${what.join(', ')}.` });
   }
-  restand(model, views);
+  const items = applyItems(model, edits.items ?? {}, missing, names, taken);
+  report.push(...items.report);
+  restand(model, views, items.changed);
   if (taken.size) report.push({ kind: 'note', id: 'pictures', level: 'note', text: `${taken.size} ${taken.size > 1 ? 'things' : 'thing'} on the wall taken down to make way for an opening.` });
-  if (walls.length || openings.length) for (const text of clashes(model, names)) report.push({ kind: 'note', id: 'items', level: 'note', text });
+  if (walls.length || openings.length) for (const text of clashes(model, names, new Set(items.changed))) report.push({ kind: 'note', id: 'items', level: 'note', text });
+  for (const text of itemNotes(model, items.changed)) report.push({ kind: 'note', id: 'items', level: 'note', text });
   return report;
 }
 
-const TITLES = { ironBed: 'bed', tubChair: 'armchair', carvedChair: 'armchair', caneChair: 'dining chair', diningTable: 'dining table', drumTable: 'side table', lampTable: 'lamp table', shelfConsole: 'console table', baseRun: 'kitchen units', washerDryer: 'washer and dryer', coatBench: 'coat bench', consoleSink: 'basin', officeChair: 'office chair', nightstand: 'bedside table', coffeeNook: 'coffee nook', tileShower: 'shower', closetRod: 'closet rail', bookTower: 'book stand', basketRack: 'basket rack', archLamp: 'floor lamp' };
-export const itemTitle = (item) => item.name ?? TITLES[item.type] ?? item.type.replace(/([A-Z])/g, ' $1').toLowerCase();
+const TITLES = { ironBed: 'bed', tubChair: 'armchair', carvedChair: 'armchair', caneChair: 'dining chair', diningTable: 'dining table', lampTable: 'lamp table', shelfConsole: 'console table', baseRun: 'kitchen units', washerDryer: 'washer and dryer', coatBench: 'coat bench', nightstand: 'bedside table', coffeeNook: 'coffee nook', tileShower: 'shower', closetRod: 'closet rail', bookTower: 'book stand', basketRack: 'basket rack', archLamp: 'floor lamp', plant: 'plant', tv: 'television', frame: 'picture', jeep: 'Jeep', suv: 'SUV', officeChair: 'office chair', cartBin: 'wheeled bin', bin: 'waste bin', coveredShape: 'covered furniture', snowyCedar: 'small cedar', bareTree: 'apple tree', spikyPlant: 'spiky plant', grassClump: 'tall grass', gasGrill: 'gas grill', shepherdHook: 'plant hook', adirondack: 'Adirondack chair', drumTable: 'side table', consoleSink: 'basin', wireShelf: 'wire shelf', trayFeeder: 'bird feeder', kindling: 'kindling basket', stringOrnaments: 'string of ornaments' };
+export const itemTitle = (item) => item.name ?? (item.art === 'mirror' ? 'mirror' : null) ?? TITLES[item.type] ?? item.type.replace(/([A-Z])/g, ' $1').toLowerCase();
 
 /** Furniture left standing in a wall or in front of a door. `before` is the untouched list, to leave out what was there already. */
-function clashes(model, before) {
+function clashes(model, before, placed) {
   const out = [];
   const skip = new Set(['rug', 'cushion', 'ceilingFan', 'flushLight', 'pendant', 'doorLeaf', 'closetRod', 'counterItems', 'coffeeNook', 'upperRun', 'hood', 'landing', 'brickStep', 'entrySoffit', 'porchRoof', 'opener']);
   for (const item of model.items) {
-    if (!item.room || item.room === 'garage' || skip.has(item.type) || HUNG.has(item.type) || !before.has(item.id)) continue;
+    if (!item.room || item.room === 'garage' || skip.has(item.type) || HUNG.has(item.type) || !before.has(item.id) || placed.has(item)) continue;
     const e = extents(item);
     const box = [item.pos[0] - e[0], item.pos[1] - e[1], item.pos[0] + e[0], item.pos[1] + e[1]];
     for (const w of model.walls) {

@@ -1,0 +1,21 @@
+{
+  "format": "cabin-design",
+  "version": 2,
+  "name": "Fire circle",
+  "notes": "Written by hand as an example of furniture and landscaping in the design format.\nA fire circle with four chairs on the south lawn, and a green sofa and a mirror in the living room.",
+  "edits": {
+    "items": {
+      "sofa": { "removed": true },
+      "new_sofa": { "type": "sofa", "pos": [9.7, 22], "facing": 332, "look": "forest" },
+      "new_mirror": { "type": "mirror", "pos": [0.5, 30], "facing": 90, "z": 3.5, "look": "silver" },
+      "new_firepit": { "type": "fire-pit", "pos": [12, -18] },
+      "new_chair_n": { "type": "adirondack", "pos": [12, -12.5], "facing": 180 },
+      "new_chair_s": { "type": "adirondack", "pos": [12, -23.5], "facing": 0 },
+      "new_chair_w": { "type": "adirondack", "pos": [6.5, -18], "facing": 90 },
+      "new_chair_e": { "type": "adirondack", "pos": [17.5, -18], "facing": 270 },
+      "new_light_1": { "type": "path-light", "pos": [12, -3] },
+      "new_light_2": { "type": "path-light", "pos": [12, -7] },
+      "new_spruce": { "type": "spruce", "pos": [-3, -20] }
+    }
+  }
+}

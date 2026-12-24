@@ -2,9 +2,11 @@
 import { applyVariants } from './viewer/model.js';
 import { resolveOptions } from './viewer/options.js';
 import { applyEdits, baseId } from './viewer/edits.js';
+import { catalogEntry } from './viewer/catalog.js';
 
 export const FORMAT = 'cabin-design';
-export const VERSION = 1;
+/** Version 2 added `edits.items`. Designs without items are still written as version 1, so older copies of the app can open them. */
+export const VERSION = 2;
 export const NAME_MAX = 80;
 const NOTES_MAX = 2000;
 export const TEXT_MAX = 1024 * 1024;
@@ -20,6 +22,11 @@ const FIELDS = {
   openings: { move: [-60, 60], width: [0.5, 20], sill: [0, 8], head: [1, 10] }
 };
 
+/** Where things can stand, in feet from the south-west corner of the house. */
+export const GROUNDS = { x: [-60, 120], y: [-125, 95] };
+/** Ids of things a design adds. Nothing in the cabin or in an option starts this way. */
+export const NEW = 'new_';
+
 // Control characters, and the ones that reorder text on screen.
 // eslint-disable-next-line no-control-regex
 const HIDDEN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
@@ -33,21 +40,25 @@ export function baselineRev(base) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-export const emptyDesign = (name = 'Untitled design') => ({ name, notes: '', options: [], edits: { walls: {}, openings: {} } });
-export const editCount = (d) => Object.keys(d.edits.walls).length + Object.keys(d.edits.openings).length;
+export const emptyDesign = (name = 'Untitled design') => ({ name, notes: '', options: [], edits: { walls: {}, openings: {}, items: {} } });
+export const editCount = (d) => Object.values(d.edits).reduce((n, list) => n + Object.keys(list).length, 0);
 export const isBlank = (d) => !d.options.length && !editCount(d);
 
 const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
 /** Two designs with the same content give the same text, whatever their names. */
-export const contentKey = (d) => JSON.stringify([[...d.options].sort(), sorted(d.edits.walls), sorted(d.edits.openings)]);
+export const contentKey = (d) => JSON.stringify([[...d.options].sort(), sorted(d.edits.walls), sorted(d.edits.openings), sorted(d.edits.items)]);
+/** True when nothing but items differs, so the house itself need not be rebuilt. */
+export const sameHouse = (a, b) => contentKey({ ...a, edits: { ...a.edits, items: {} } }) === contentKey({ ...b, edits: { ...b.edits, items: {} } });
 
 /** The object that is stored, shared and exported. */
 export function toFile(d, base) {
-  const out = { format: FORMAT, version: VERSION, name: d.name };
+  const items = Object.keys(d.edits.items).length > 0;
+  const out = { format: FORMAT, version: items ? 2 : 1, name: d.name };
   if (d.notes) out.notes = d.notes;
   out.baseline = { id: base.id, rev: baselineRev(base) };
   out.options = [...d.options];
   out.edits = { walls: sorted(d.edits.walls), openings: sorted(d.edits.openings) };
+  if (items) out.edits.items = sorted(d.edits.items);
   return out;
 }
 
@@ -108,7 +119,8 @@ export function readDesign(source, base, defs) {
   const edits = raw.edits ?? {};
   if (!isObject(edits)) errors.push('“edits” should be an object.');
   else {
-    extra(edits, Object.keys(FIELDS), 'edits: ');
+    extra(edits, [...Object.keys(FIELDS), 'items'], 'edits: ');
+    if (edits.items !== undefined && raw.version < 2) errors.push('“edits.items” needs "version": 2.');
     const parts = knownParts(base, defs);
     for (const [kind, fields] of Object.entries(FIELDS)) {
       const list = edits[kind] ?? {};
@@ -131,13 +143,74 @@ export function readDesign(source, base, defs) {
         if (!parts[kind].has(id)) warnings.push(`${where}this cabin has no such part. The change is kept, but has no effect.`);
       }
     }
+    readItems(edits.items ?? {}, design.edits.items, { parts, errors, warnings, extra });
   }
   return { design: errors.length ? null : design, errors, warnings };
 }
 
-/** Every wall and opening that exists in the house or in any option, with the options that bring it. */
+function readItems(list, out, { parts, errors, warnings, extra }) {
+  if (!isObject(list)) { errors.push('edits.items should be an object.'); return; }
+  if (Object.keys(list).length > 300) { errors.push('edits.items has too many entries.'); return; }
+  for (const [id, change] of Object.entries(list)) {
+    const where = `edits.items.${id.slice(0, 64)}: `;
+    if (!okId(id)) { errors.push(`${where}not a valid id.`); continue; }
+    if (!isObject(change)) { errors.push(`${where}should be an object.`); continue; }
+    const added = id.startsWith(NEW);
+    if (!added && change.type !== undefined) { errors.push(`${where}the id of something new should start with “${NEW}”. For something already in the cabin, leave out “type”.`); continue; }
+    extra(change, added ? ['type', 'pos', 'facing', 'size', 'look', 'z', 'room'] : ['pos', 'facing', 'z', 'removed'], where);
+    const clean = {};
+    const number = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+    const word = (f) => {
+      if (change[f] === undefined) return;
+      if (!okId(change[f])) errors.push(`${where}“${f}” is not a valid id.`);
+      else clean[f] = change[f];
+    };
+    if (added) {
+      if (change.type === undefined) errors.push(`${where}needs a “type” from the catalog.`);
+      if (change.pos === undefined) errors.push(`${where}needs a “pos”.`);
+      word('type');
+    }
+    if (change.pos !== undefined) {
+      const p = change.pos;
+      if (!Array.isArray(p) || p.length !== 2 || !number(p[0], ...GROUNDS.x) || !number(p[1], ...GROUNDS.y)) errors.push(`${where}“pos” should be [x, y], with x from ${GROUNDS.x.join(' to ')} and y from ${GROUNDS.y.join(' to ')} (feet).`);
+      else clean.pos = p.map(round);
+    }
+    if (change.facing !== undefined) {
+      if (!number(change.facing, -360, 360)) errors.push(`${where}“facing” should be a number from -360 to 360 (degrees).`);
+      else clean.facing = round((change.facing + 360) % 360);
+    }
+    if (change.z !== undefined) {
+      if (!number(change.z, 0, 12)) errors.push(`${where}“z” should be a number from 0 to 12 (feet).`);
+      else clean.z = round(change.z);
+    }
+    if (change.size !== undefined && added) {
+      if (!Array.isArray(change.size) || change.size.length !== 2 || !change.size.every((v) => number(v, 0.5, 20))) errors.push(`${where}“size” should be [width, depth], each from 0.5 to 20 (feet).`);
+      else clean.size = change.size.map(round);
+    }
+    if (added) { word('look'); word('room'); }
+    if (change.removed !== undefined && !added) {
+      if (change.removed !== true) errors.push(`${where}“removed” can only be true.`);
+      else if (clean.pos || clean.facing !== undefined || clean.z !== undefined) errors.push(`${where}“removed” cannot be combined with other changes.`);
+      else clean.removed = true;
+    }
+    if (Object.keys(clean).length) out[id] = clean;
+    if (added && clean.type) {
+      const e = catalogEntry(clean.type);
+      if (!e) warnings.push(`${where}this version of the app has no “${clean.type}” in its catalog. It is kept, but not shown.`);
+      else {
+        if (clean.look && !e.looks.some((l) => l.id === clean.look)) warnings.push(`${where}“${clean.type}” has no look “${clean.look}”. ${e.looks.length ? `The first one, “${e.looks[0].id}”, is shown.` : 'It has only one.'}`);
+        const off = clean.size && [e.wide ?? [e.size[0], e.size[0]], e.round ? [0, 99] : e.deep ?? [e.size[1], e.size[1]]].some(([lo, hi], k) => clean.size[k] < lo - 0.001 || clean.size[k] > hi + 0.001);
+        if (off) warnings.push(`${where}that size is outside what “${clean.type}” allows. The nearest allowed size is shown.`);
+        if (clean.z !== undefined && e.where !== 'wall') warnings.push(`${where}“z” only affects things that hang on a wall.`);
+      }
+      if (clean.room && !parts.rooms.has(clean.room)) warnings.push(`${where}this cabin has no room “${clean.room}”. The item is kept, but not shown.`);
+    } else if (!added && !parts.items.has(id)) warnings.push(`${where}this cabin has no such item. The change is kept, but has no effect.`);
+  }
+}
+
+/** Every wall, opening, item and room that exists in the house or in any option, with the options that bring it. */
 export function knownParts(base, defs) {
-  const parts = { walls: new Map(), openings: new Map() };
+  const parts = { walls: new Map(), openings: new Map(), items: new Map(), rooms: new Map() };
   const add = (kind, id, from) => {
     if (!parts[kind].has(id)) parts[kind].set(id, []);
     if (from) parts[kind].get(id).push(from);
@@ -147,11 +220,16 @@ export function knownParts(base, defs) {
     add('walls', baseId(w.id), from);
     for (const o of w.openings ?? []) add('openings', o.id, from);
   }
+  for (const kind of ['items', 'rooms']) {
+    for (const e of base[kind]) add(kind, e.id, '');
+    for (const d of defs) for (const e of d.add?.[kind] ?? []) add(kind, e.id, d.name);
+  }
   for (const d of defs) for (const p of Object.values(d.patch?.walls ?? {})) for (const [id, o] of Object.entries(p.openings ?? {})) if (o && !parts.openings.has(id)) add('openings', id, d.name);
   return parts;
 }
 
 const takes = (d, kind, id, base) => {
+  if (kind === 'items' || kind === 'rooms') return !!d.remove?.[kind]?.includes(id);
   if (kind === 'walls') return d.remove?.walls?.includes(id) || !!d.cut?.[id];
   const wall = base.walls.find((w) => w.openings?.some((o) => o.id === id))?.id;
   return Object.values(d.patch?.walls ?? {}).some((p) => p.openings?.[id] === null) || (wall && takes(d, 'walls', wall, base));

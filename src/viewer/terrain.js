@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fbm, noise2, smooth } from './units.js';
+import { creekDistance } from './creek.js';
 
 /** x of a driveway edge polyline at a given y (edges run roughly north-south). */
 function edgeX(pts, y) {
@@ -9,17 +10,6 @@ function edgeX(pts, y) {
     return a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]);
   }
   return pts.at(-1)[0];
-}
-
-function creekDistance(path, x, y) {
-  let best = 1e9;
-  for (let i = 1; i < path.length; i++) {
-    const [ax, ay] = path[i - 1];
-    const [bx, by] = path[i];
-    const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
-    best = Math.min(best, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)));
-  }
-  return best;
 }
 
 /** Height function shared by the ground mesh, walking camera and object placement. Feet. */

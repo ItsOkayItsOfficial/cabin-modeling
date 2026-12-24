@@ -7,6 +7,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { applyDesign, emptyDesign, readDesign, wallReach } from '../src/design.js';
 import { encodeDesign } from '../src/share.js';
 import { ceilingOptions } from '../src/viewer/options.js';
+import { CATALOG, itemRules } from '../src/viewer/catalog.js';
+import { listItems } from '../src/viewer/items.js';
 import { findOpening, listParts, openingLimits } from '../src/viewer/edits.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -52,6 +54,17 @@ if (ids) {
     const { opening: o } = findOpening(model, p.id);
     const l = openingLimits(model, p.id);
     console.log(`  ${p.id.padEnd(16)} ${`${o.type} ${ft(o.span[1] - o.span[0])} wide, sill ${ft(o.sill)}, head ${ft(o.head)}, at ${ft(o.span[0])}-${ft(o.span[1])} in ${ft(l.lo)}-${ft(l.hi)}`.padEnd(82)} ${p.name}`);
+  }
+  console.log('\nITEMS ALREADY THERE (centre, facing, height; can be moved or removed unless noted)');
+  for (const p of listItems(model)) {
+    const i = model.items.find((q) => q.id === p.id);
+    const place = `[${i.pos.map(ft).join(', ')}] facing ${Math.round(i.facing ?? 180)}${i.z ? `, z ${ft(i.z)}` : ''}`;
+    console.log(`  ${p.id.padEnd(18)} ${place.padEnd(42)} ${p.name} · ${p.place}${itemRules(i).move ? '' : ' (remove only)'}`);
+  }
+  console.log('\nCATALOG (width x depth, or width x height on a wall; limits when it can be resized)');
+  for (const e of CATALOG) {
+    const range = (r, v) => (r ? `${ft(v)} (${r.join('-')})` : ft(v));
+    console.log(`  ${e.id.padEnd(18)} ${`${range(e.wide, e.size[0])} x ${e.round ? 'same' : range(e.deep, e.size[1])}`.padEnd(34)} ${e.where.padEnd(7)} ${e.name}${e.looks.length ? `  [looks: ${e.looks.map((l) => l.id).join(', ')}]` : ''}`);
   }
 } else {
   for (const r of report) console.log(`${r.level === 'note' ? 'note     ' : 'warning  '}${r.kind === 'note' ? '' : `${r.kind} ${r.id}: `}${r.text}`);

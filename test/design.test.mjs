@@ -6,13 +6,15 @@ import { decodeDesign, designInAddress, encodeDesign, shareLink } from '../src/s
 import { DesignStore } from '../src/store.js';
 import { ceilingOptions } from '../src/viewer/options.js';
 import { findOpening, listParts } from '../src/viewer/edits.js';
+import { CATALOG, catalogEntry } from '../src/viewer/catalog.js';
+import { listItems } from '../src/viewer/items.js';
 import { parseFt } from '../src/viewer/length.js';
 
 const read = (p) => JSON.parse(readFileSync(new URL(`../model/${p}`, import.meta.url)));
 const base = read('baseline.json');
 const authored = readdirSync(new URL('../model/variants', import.meta.url)).filter((f) => f.endsWith('.json')).flatMap((f) => read(`variants/${f}`));
 const defs = [...ceilingOptions(base, authored), ...authored];
-const design = (over = {}) => ({ ...emptyDesign('Test'), ...over, edits: { walls: {}, openings: {}, ...over.edits } });
+const design = (over = {}) => ({ ...emptyDesign('Test'), ...over, edits: { walls: {}, openings: {}, items: {}, ...over.edits } });
 const build = (over) => applyDesign(base, defs, design(over));
 const wall = (m, id) => m.walls.find((w) => w.id === id);
 const near = (a, b, tol = 0.02) => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
@@ -79,7 +81,7 @@ test('a window can be widened and lowered, within its wall', () => {
   assert.equal(build({ edits: { openings: { win_picture: { width: 20 } } } }).report[0].level, 'partial');
 });
 
-test('the sample design is valid and applies in full', () => {
+test('the sample designs are valid and apply in full', () => {
   for (const f of readdirSync(new URL('../model/designs', import.meta.url))) {
     const got = readDesign(JSON.stringify(read(`designs/${f}`)), base, defs);
     assert.deepEqual([got.errors, got.warnings], [[], []]);
@@ -148,7 +150,7 @@ test('changes are saved as they are made, undo steps back, and today stays untou
   const { viewer, store } = start(storage);
   assert.equal(store.current, null);
   viewer.setDesign({ ...viewer.design, options: ['extension'] }, { label: 'Extension' });
-  viewer.setDesign({ ...viewer.design, edits: { walls: { kit_s: { move: 1 } }, openings: {} } }, { label: 'Move wall' });
+  viewer.setDesign({ ...viewer.design, edits: { ...viewer.design.edits, walls: { kit_s: { move: 1 } } } }, { label: 'Move wall' });
   const again = start(storage);
   assert.equal(contentKey(again.viewer.design), contentKey(viewer.design));
   assert.equal(store.step(-1), 'Move wall');
@@ -183,4 +185,68 @@ test('without storage the app still works and says that nothing is kept', () => 
   assert.ok(store.trouble);
   assert.equal(viewer.design.options.length, 1);
   assert.deepEqual(toFile(viewer.design, base).options, ['extension']);
+});
+
+const item = (m, id) => m.items.find((i) => i.id === id);
+const items = (list, over = {}) => build({ ...over, edits: { items: list } });
+
+test('items can be added, moved and removed, and the cabin itself is untouched', () => {
+  const before = JSON.stringify(base);
+  const { model, report } = items({ sofa: { removed: true }, bed_master: { pos: [9, 4.7] }, new_1: { type: 'sofa', pos: [7, 18.7], facing: 0, look: 'navy' } });
+  assert.equal(JSON.stringify(base), before);
+  assert.equal(item(model, 'sofa'), undefined);
+  near(item(model, 'bed_master').pos[0], 9);
+  assert.equal(item(model, 'new_1').color, catalogEntry('sofa').looks.find((l) => l.id === 'navy').set.color);
+  assert.equal(item(model, 'new_1').room, 'living');
+  assert.deepEqual(report.filter((r) => r.level !== 'note'), []);
+});
+
+test('furniture is kept out of walls and pictures are put on them, with a reason given', () => {
+  const { model, report } = items({ new_1: { type: 'wardrobe', pos: [10, 16.4], facing: 180 }, new_2: { type: 'picture', pos: [8, 17.4], facing: 0, z: 4 } });
+  assert.ok(Math.abs(item(model, 'new_1').pos[1] - 16.3) > 0.9);
+  assert.ok(report.some((r) => r.id === 'new_1' && /clear a wall/.test(r.text)));
+  near(item(model, 'new_2').pos[1], item(base, 'art_l2').pos[1], 0.1);
+});
+
+test('an item in a room that an option adds waits for that option', () => {
+  const list = { new_1: { type: 'nightstand', pos: [-16, 24], room: 'x_bed' } };
+  assert.ok(item(items(list, { options: ['extension'] }).model, 'new_1'));
+  const off = items(list);
+  assert.equal(item(off.model, 'new_1'), undefined);
+  assert.match(off.report[0].text, /Western extension/);
+});
+
+test('what is built in cannot be moved, and the design says so', () => {
+  const movable = new Set(listItems(build().model).map((p) => p.id));
+  const fixed = base.items.find((i) => i.ceiling && !movable.has(i.id));
+  const { model, report } = items({ [fixed.id]: { removed: true } });
+  assert.ok(item(model, fixed.id));
+  assert.ok(report.some((r) => r.id === fixed.id && r.level !== 'note'));
+});
+
+test('every catalog item can be placed with any options', () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 40; k++) {
+    const list = {};
+    CATALOG.forEach((e, n) => { list[`new_${n}`] = { type: e.id, pos: [rnd() * 44 - 2, rnd() * 34 - 1], facing: Math.floor(rnd() * 24) * 15, z: 4 }; });
+    const { model } = items(list, { options: defs.filter(() => rnd() < 0.2).map((d) => d.id) });
+    for (const i of model.items.filter((q) => q.added)) {
+      assert.ok(i.pos.every(Number.isFinite) && Number.isFinite(i.facing), `${k} ${i.entry}`);
+    }
+  }
+});
+
+test('designs with items are version 2, others stay readable by older apps', async () => {
+  const d = design({ edits: { items: { new_1: { type: 'spruce', pos: [72, -22], look: 'tall' }, sofa: { facing: 10 } } } });
+  assert.equal(toFile(d, base).version, 2);
+  assert.equal(toFile(design({ options: ['extension'] }), base).version, 1);
+  const got = readDesign(await decodeDesign(await encodeDesign(d, base)), base, defs);
+  assert.equal(contentKey(got.design), contentKey(d));
+  const file = (list, version = 2) => readDesign({ format: 'cabin-design', version, edits: { items: list } }, base, defs);
+  for (const bad of [{ new_1: { type: 'sofa' } }, { new_1: { pos: [1, 1] } }, { sofa: { type: 'sofa', pos: [1, 1] } }, { new_1: { type: 'sofa', pos: [1, 1e9] } }, { new_1: { type: 'sofa', pos: [1, 1], color: 'url(x)' } }, { sofa: { removed: true, facing: 3 } }]) assert.equal(file(bad).design, null, JSON.stringify(bad));
+  assert.equal(file({ new_1: { type: 'sofa', pos: [1, 1] } }, 1).design, null);
+  const later = file({ new_1: { type: 'pizza-oven', pos: [1, -9] } });
+  assert.ok(later.design.edits.items.new_1 && later.warnings.length === 1);
+  assert.doesNotThrow(() => applyDesign(base, defs, later.design));
 });

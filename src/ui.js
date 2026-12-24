@@ -39,7 +39,7 @@ export function mountUI(viewer, store) {
 
   // ---------- hint line ----------
   const touch = matchMedia('(pointer: coarse)').matches;
-  const editHint = () => hint.replaceChildren(document.createTextNode(touch ? 'Tap a wall, door or window · drag its handle to move it' : 'Click a wall, door or window · drag it, or use the arrow keys · drag elsewhere to turn the view'));
+  const editHint = () => hint.replaceChildren(document.createTextNode(touch ? 'Tap a wall, door, window or item · drag its handle to move it' : 'Click a wall, door, window or item · drag it, or use the arrow keys · drag elsewhere to turn the view'));
   const orbitHint = () => {
     if (touch) return hint.replaceChildren(document.createTextNode('Drag to orbit · pinch to zoom · two fingers to pan'));
     hint.replaceChildren(
@@ -193,7 +193,7 @@ export function mountUI(viewer, store) {
       ['Walk', 'W A S D or arrows to move, Q / E or ← → to turn, drag to look, Shift to run. On touch, use the on-screen stick and drag to look.'],
       ['Roof', 'L lifts or lowers the roof so you can inspect every room from above.'],
       ['Before and after', 'With a design open, B or the Today / Design switch flips between the two from the same spot.'],
-      ['Edit', 'Click or tap a wall, door or window to select it, then drag it. Arrow keys move it an inch, Shift + arrows six inches, Esc lets go. Ctrl + Z undoes, Ctrl + Shift + Z redoes.'],
+      ['Edit', 'Click or tap a wall, door, window or piece of furniture to select it, then drag it. Arrow keys move it an inch, Shift + arrows six inches, Esc lets go. For furniture, [ and ] or R turn it and Delete takes it away; the Add button opens a catalog. Ctrl + Z undoes, Ctrl + Shift + Z redoes.'],
       ['Designs', 'The title in the corner opens your saved designs, and sharing by link or file.'],
       ['Reset', 'R returns to the default three-quarter front view with the roof on.'],
       ['Mode', 'M switches between orbit and walk. H opens this panel, Esc closes panels.']
