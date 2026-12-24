@@ -4,7 +4,7 @@ An interactive Three.js model of the cabin and landscape at 3 E Ponderosa Drive,
 
 ## Open or share it
 
-**`share/3-e-ponderosa-drive.html`** is the whole app in one file (about 0.85 MB). Double-click it, or send it to someone. It needs no server, internet connection or install, only a current desktop or mobile browser with WebGL 2.
+**`share/3-e-ponderosa-drive.html`** is the whole app in one file (about 0.9 MB). Double-click it, or send it to someone. It needs no server, internet connection or install, only a current desktop or mobile browser with WebGL 2.
 
 The file describes the inside of a private home: room layout, doors, furnishings. Share it with that in mind.
 
@@ -17,6 +17,8 @@ The file describes the inside of a private home: room layout, doors, furnishings
 | Switch mode | Orbit / Walk | `M` |
 | Lift the roof | Lift roof | `L` |
 | Before and after | Today / Design | `B` |
+| Edit | Edit; tap a part, then drag it | arrows 1″, `Shift` + arrows 6″ |
+| Undo and redo | in the Edit, Remodel and Designs panels | `Ctrl` + `Z`, `Ctrl` + `Shift` + `Z` |
 | Reset | Reset | `R` |
 | Help and accuracy notes | About | `H` |
 
@@ -41,6 +43,28 @@ Options combine freely. When two cannot exist together, one is held back and the
 
 New sizes, materials and plants are assumptions, listed in each section of the panel.
 
+## Edit walls, doors and windows
+
+**Edit** lets you change the house directly. Tap a wall, door or window, then drag it, use the arrow keys, or type a length such as `12' 6"`. Dimensions update as you drag, and the model rebuilds when you let go. Dragging anywhere else still moves the camera.
+
+- **Inside walls move**, with everything joined to them. Many can only move a few inches because closets and doors are close by; the panel gives the limit and what sets it. Moving the neighbour first makes room.
+- **Outside walls stay put**, because the roof and foundation rest on them. Their doors and windows can still be moved and resized.
+- **Remodel options keep your edits.** If an option removes something you edited, the panel says so, and the edit returns when the option is off.
+
+Moving a wall here is a visual idea, not an engineering check.
+
+## Designs
+
+The title in the corner opens **Designs**. Changing anything starts a design, saved in this browser as you go. Today's cabin is always first in the list and cannot be changed.
+
+- Rename, duplicate or delete a design, or start another.
+- **Copy link** puts the whole design in a web address. It works from the published site; from a file on disk, use the file instead.
+- **Save as file** and **Open a file** move a design between devices. Opening someone's design adds it to your list and never replaces yours.
+
+Designs live in this browser only, and clearing site data deletes them, so keep a file of any that matter.
+
+A design is a short JSON file that an AI or a script can write: see [docs/DESIGN_FORMAT.md](docs/DESIGN_FORMAT.md). `npm run check-design -- my.cabin.json` checks one.
+
 ## Sun and season
 
 **As photographed** is the look of the photos, not a calculated sun. The other seasons place the sun for the date, clock time and about 40° N. It is approximate: north comes from the floor-plan sketch, the horizon is flat, hills are ignored and clock time can be off by about 15 minutes. The model's trees are partly representative, so treat tree shade as an impression. Only winter has snow; the Snow switch overrides that.
@@ -60,6 +84,9 @@ npm run build    # rebuilds share/3-e-ponderosa-drive.html
 |---|---|
 | `model/baseline.json` | The property: walls, openings, roofs, rooms, items, site, colours. No code. |
 | `model/variants/` | Remodel options, as overlays on the baseline. |
+| `model/designs/` | A sample design. |
+| `src/design.js`, `src/viewer/edits.js` | The design format, and how edits change the model. Used by the app, the tests and `check-design`. |
+| `src/edit.js`, `src/designs.js`, `src/store.js`, `src/share.js` | Edit mode, the Designs panel, saving, links and files. |
 | `src/viewer/` | Turns model data into geometry; camera, walking and lighting. |
 | `src/ui.js`, `src/remodel.js` | Toolbar and panels. |
 
@@ -87,4 +114,4 @@ The source photos, sketches and the 2020 western-extension proposal are private 
 
 ## Later
 
-In-app editing, AI-generated variants and accounts are not built yet. The baseline/variant split is there to support them.
+Adding or removing walls freely, a built-in AI assistant and accounts are not built.

@@ -2,6 +2,8 @@
 
 `model/baseline.json` describes the property. The viewer builds everything from it.
 
+A person's own changes are kept apart from this data, in [design files](DESIGN_FORMAT.md).
+
 ## Coordinates
 
 Feet. `x` is east, `y` is north, `z` is up. The origin is the outer south-west corner of the house at the bottom of the siding. `facing` is a compass bearing: 0 north, 90 east, 180 south, 270 west.

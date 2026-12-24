@@ -1,6 +1,8 @@
 /** Toolbar, panels, labels and accessibility glue. All text from model data is inserted with textContent. */
 import { roomAt } from './viewer/model.js';
 import { mountRemodel } from './remodel.js';
+import { mountDesigns, countOf } from './designs.js';
+import { mountEdit } from './edit.js';
 import { LATITUDE, SEASONS } from './viewer/sun.js';
 
 const CONF_COLORS = { sketch: '#6fb3a0', photo: '#e9b872', estimate: '#d98a8a' };
@@ -18,15 +20,15 @@ export function el(tag, props = {}, ...kids) {
   return n;
 }
 
-export function mountUI(viewer) {
+export function mountUI(viewer, store) {
   const $ = (id) => document.getElementById(id);
   const panel = $('panel');
   const live = $('live');
   const hint = $('hint');
   const labelHost = $('labels');
-  const buttons = { views: $('btn-views'), rooms: $('btn-rooms'), remodel: $('btn-remodel'), layers: $('btn-layers'), about: $('btn-about') };
+  const buttons = { views: $('btn-views'), rooms: $('btn-rooms'), designs: $('btn-designs'), remodel: $('btn-remodel'), edit: $('btn-edit'), layers: $('btn-layers'), about: $('btn-about') };
   // These stay open beside the model so it can be turned and walked while trying things.
-  const DOCKED = new Set(['remodel', 'layers']);
+  const DOCKED = new Set(['designs', 'remodel', 'edit', 'layers']);
   let openPanel = null;
   let hintTimer = 0;
 
@@ -36,15 +38,16 @@ export function mountUI(viewer) {
   };
 
   // ---------- hint line ----------
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const editHint = () => hint.replaceChildren(document.createTextNode(touch ? 'Tap a wall, door or window · drag its handle to move it' : 'Click a wall, door or window · drag it, or use the arrow keys · drag elsewhere to turn the view'));
   const orbitHint = () => {
-    if (matchMedia('(pointer: coarse)').matches) return hint.replaceChildren(document.createTextNode('Drag to orbit · pinch to zoom · two fingers to pan'));
+    if (touch) return hint.replaceChildren(document.createTextNode('Drag to orbit · pinch to zoom · two fingers to pan'));
     hint.replaceChildren(
       document.createTextNode('Drag to orbit · scroll to zoom · right-drag to pan · '),
       el('kbd', { text: 'L' }),
       document.createTextNode(' lifts the roof')
     );
   };
-  const touch = matchMedia('(pointer: coarse)').matches;
   const walkHint = () => {
     if (touch) return hint.replaceChildren(document.createTextNode('Stick to walk · drag to look'));
     hint.replaceChildren(
@@ -69,8 +72,11 @@ export function mountUI(viewer) {
     const b = buttons[openPanel];
     panel.hidden = true;
     panel.classList.remove('docked');
+    const was = openPanel;
     b.setAttribute('aria-expanded', 'false');
     openPanel = null;
+    if (was === 'edit') edit.stop();
+    if (was === 'designs') designs.closed();
     if (returnFocus) b.focus();
   }
 
@@ -86,6 +92,10 @@ export function mountUI(viewer) {
     buttons[name].setAttribute('aria-expanded', 'true');
     openPanel = name;
     panel.focus({ preventScroll: true });
+    if (name === 'edit') {
+      edit.start();
+      showHint(editHint, 12000);
+    }
   }
 
   const viewsContent = () => {
@@ -182,7 +192,9 @@ export function mountUI(viewer) {
       ['Orbit', 'Drag to rotate, scroll or pinch to zoom, right-drag or two fingers to pan. With the canvas focused, arrow keys rotate and + / − zoom.'],
       ['Walk', 'W A S D or arrows to move, Q / E or ← → to turn, drag to look, Shift to run. On touch, use the on-screen stick and drag to look.'],
       ['Roof', 'L lifts or lowers the roof so you can inspect every room from above.'],
-      ['Before and after', 'With remodel options on, B or the Today / Design switch flips between the two from the same spot.'],
+      ['Before and after', 'With a design open, B or the Today / Design switch flips between the two from the same spot.'],
+      ['Edit', 'Click or tap a wall, door or window to select it, then drag it. Arrow keys move it an inch, Shift + arrows six inches, Esc lets go. Ctrl + Z undoes, Ctrl + Shift + Z redoes.'],
+      ['Designs', 'The title in the corner opens your saved designs, and sharing by link or file.'],
       ['Reset', 'R returns to the default three-quarter front view with the roof on.'],
       ['Mode', 'M switches between orbit and walk. H opens this panel, Esc closes panels.']
     ];
@@ -203,7 +215,7 @@ export function mountUI(viewer) {
   buttons.rooms.addEventListener('click', () => togglePanel('rooms', roomsContent));
   // ---------- before and after ----------
   const syncCompare = () => {
-    $('compare').hidden = !viewer.activeVariants.length;
+    $('compare').hidden = !viewer.hasDesign;
     $('btn-today').setAttribute('aria-pressed', String(viewer.comparing));
     $('btn-design').setAttribute('aria-pressed', String(!viewer.comparing));
     $('compare-note').textContent = viewer.compareNote();
@@ -212,7 +224,19 @@ export function mountUI(viewer) {
   $('btn-design').addEventListener('click', () => viewer.setCompare(false));
 
   const remodel = mountRemodel(viewer, announce, () => closePanel());
-  buttons.remodel.addEventListener('click', () => togglePanel('remodel', remodel.content));
+  const edit = mountEdit(viewer, store, announce, { stage: $('stage'), panel });
+  const designs = mountDesigns(viewer, store, announce, {
+    about: () => togglePanel('about', aboutContent),
+    reveal: () => { if (openPanel !== 'designs') togglePanel('designs', designsContent); },
+    settle: () => edit.flush()
+  });
+  const designsContent = () => designs.content(() => closePanel());
+  let history = null; // undo and redo buttons of the open panel
+  const withHistory = (build) => () => build((history = designs.history()));
+  store.on(() => { history?.sync(); syncRoom(); syncCompare(); });
+  buttons.designs.addEventListener('click', () => togglePanel('designs', designsContent));
+  buttons.edit.addEventListener('click', () => togglePanel('edit', withHistory((h) => edit.content(h, () => closePanel()))));
+  buttons.remodel.addEventListener('click', () => togglePanel('remodel', withHistory(remodel.content)));
   buttons.layers.addEventListener('click', () => togglePanel('layers', layersContent));
   buttons.about.addEventListener('click', () => togglePanel('about', aboutContent));
   window.addEventListener('keydown', (e) => {
@@ -220,7 +244,7 @@ export function mountUI(viewer) {
     else if (e.key.toLowerCase() === 'h' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey) togglePanel('about', aboutContent);
   });
   document.addEventListener('pointerdown', (e) => {
-    if (openPanel && !DOCKED.has(openPanel) && !panel.contains(e.target) && !$('toolbar').contains(e.target)) closePanel(false);
+    if (openPanel && !DOCKED.has(openPanel) && !panel.contains(e.target) && !$('toolbar').contains(e.target) && !$('titlechip').contains(e.target)) closePanel(false);
   });
 
   // ---------- main toolbar ----------
@@ -238,7 +262,7 @@ export function mountUI(viewer) {
     btnWalk.setAttribute('aria-pressed', String(walking));
     document.body.classList.toggle('walking', walking);
     $('joystick').hidden = !(walking && matchMedia('(pointer: coarse)').matches);
-    showHint(walking ? walkHint : orbitHint);
+    showHint(walking ? walkHint : edit.active ? editHint : orbitHint);
     announce(walking ? 'Walk mode' : 'Orbit mode');
   };
   const syncRoof = () => {
@@ -254,8 +278,7 @@ export function mountUI(viewer) {
   let lastRoom = null;
   const syncRoom = () => {
     if (viewer.mode !== 'walk') {
-      const n = viewer.activeVariants.length;
-      subtitle.textContent = viewer.comparing ? 'Today · your design is kept' : n ? `Remodel · ${n} option${n > 1 ? 's' : ''} on` : baseSubtitle;
+      subtitle.textContent = viewer.comparing ? 'Today · your design is kept' : store.entry ? `${viewer.design.name} · ${countOf(viewer.design)}` : baseSubtitle;
       lastRoom = null;
       return;
     }
@@ -330,5 +353,15 @@ export function mountUI(viewer) {
   joy.addEventListener('pointerup', endJoy);
   joy.addEventListener('pointercancel', endJoy);
 
-  return { announce, closePanel };
+  return {
+    announce,
+    /** Reopens the last design, or the one in the address, before the first picture is shown. */
+    async begin() {
+      if (/^#design=/.test(location.hash)) {
+        store.resume();
+        if (await designs.fromAddress()) togglePanel('designs', designsContent);
+      } else store.resume();
+      syncRoom();
+    }
+  };
 }

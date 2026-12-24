@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { applyDesign, contentKey, emptyDesign, readDesign, toFile, wallReach } from '../src/design.js';
+import { decodeDesign, designInAddress, encodeDesign, shareLink } from '../src/share.js';
+import { DesignStore } from '../src/store.js';
+import { ceilingOptions } from '../src/viewer/options.js';
+import { findOpening, listParts } from '../src/viewer/edits.js';
+import { parseFt } from '../src/viewer/length.js';
+
+const read = (p) => JSON.parse(readFileSync(new URL(`../model/${p}`, import.meta.url)));
+const base = read('baseline.json');
+const authored = readdirSync(new URL('../model/variants', import.meta.url)).filter((f) => f.endsWith('.json')).flatMap((f) => read(`variants/${f}`));
+const defs = [...ceilingOptions(base, authored), ...authored];
+const design = (over = {}) => ({ ...emptyDesign('Test'), ...over, edits: { walls: {}, openings: {}, ...over.edits } });
+const build = (over) => applyDesign(base, defs, design(over));
+const wall = (m, id) => m.walls.find((w) => w.id === id);
+const near = (a, b, tol = 0.02) => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
+
+test('moving a wall takes its room, joined walls and fixtures along and leaves the baseline alone', () => {
+  const before = JSON.stringify(base);
+  const { model, report } = build({ edits: { walls: { kit_s: { move: 2 } } } });
+  assert.equal(JSON.stringify(base), before);
+  assert.deepEqual(report.filter((r) => r.level !== 'note'), []);
+  near(wall(model, 'kit_s').at, wall(base, 'kit_s').at + 2);
+  const south = (m) => m.rooms.find((r) => r.id === 'kitchen').rect[1];
+  near(south(model), south(base) + 2, 0.3);
+});
+
+test('walls stop where the house does, and say what stops them', () => {
+  for (const { id, fixed } of listParts(base).walls) {
+    if (fixed) continue;
+    const { lo, hi } = wallReach(base, defs, design(), id);
+    assert.ok(lo.at <= 0 && hi.at >= 0 && lo.why && hi.why, id);
+  }
+  const outside = build({ edits: { walls: { ext_n: { move: 3 } } } });
+  assert.equal(outside.report[0].level, 'held');
+  near(wall(outside.model, 'ext_n').at, wall(base, 'ext_n').at, 0);
+});
+
+test('random edits with random options keep openings inside their walls and apart', () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 120; k++) {
+    const options = defs.filter(() => rnd() < 0.2).map((d) => d.id);
+    const parts = listParts(build({ options }).model);
+    const any = (list) => list[Math.floor(rnd() * list.length)].id;
+    const edits = { walls: {}, openings: {} };
+    for (let i = 0; i < 3; i++) {
+      edits.walls[any(parts.walls)] = { move: (rnd() - 0.5) * 10 };
+      edits.openings[any(parts.openings)] = { move: (rnd() - 0.5) * 8, width: 1 + rnd() * 9 };
+    }
+    const { model } = build({ options, edits });
+    for (const w of model.walls) {
+      assert.ok(w.span[1] > w.span[0], `${k} ${w.id}`);
+      let end = w.span[0];
+      for (const o of [...w.openings].sort((a, b) => a.span[0] - b.span[0])) {
+        assert.ok(o.span[0] >= end - 0.02 && o.span[1] <= w.span[1] + 0.02 && o.head > o.sill, `${k} ${w.id}:${o.id}`);
+        end = o.span[1];
+      }
+    }
+  }
+});
+
+test('an edit to something an option removes is kept, explained and comes back', () => {
+  const edits = { walls: { mas_closet_n: { move: 0.15 } } };
+  const gone = build({ options: ['wall-primary-closets'], edits });
+  assert.match(gone.report.find((r) => r.id === 'mas_closet_n').text, /Taken away by/);
+  assert.deepEqual(build({ edits }).report.filter((r) => r.kind === 'wall'), []);
+  const needs = build({ edits: { openings: { x_slider: { width: 5 } } } });
+  assert.match(needs.report[0].text, /Needs “Western extension”/);
+});
+
+test('a window can be widened and lowered, within its wall', () => {
+  const { model } = build({ edits: { openings: { win_picture: { width: 10, sill: 1 } } } });
+  const { opening } = findOpening(model, 'win_picture');
+  near(opening.span[1] - opening.span[0], 10);
+  near(opening.sill, 1);
+  assert.equal(build({ edits: { openings: { win_picture: { width: 20 } } } }).report[0].level, 'partial');
+});
+
+test('the sample design is valid and applies in full', () => {
+  for (const f of readdirSync(new URL('../model/designs', import.meta.url))) {
+    const got = readDesign(JSON.stringify(read(`designs/${f}`)), base, defs);
+    assert.deepEqual([got.errors, got.warnings], [[], []]);
+    assert.deepEqual(applyDesign(base, defs, got.design).report.filter((r) => r.level !== 'note'), []);
+  }
+});
+
+test('bad designs are refused, unknown ids are kept', () => {
+  const refuse = (change, re) => {
+    const got = readDesign({ format: 'cabin-design', version: 1, name: 'x', ...change }, base, defs);
+    assert.equal(got.design, null);
+    assert.match(got.errors.join(' '), re);
+  };
+  refuse({ version: 99 }, /newer version/);
+  refuse({ format: 'other' }, /not a cabin design/);
+  refuse({ surprise: 1 }, /surprise/);
+  refuse({ edits: { walls: { kit_s: { move: '3' } } } }, /number/);
+  refuse({ edits: { walls: { kit_s: { move: 1e9 } } } }, /number/);
+  refuse(JSON.parse('{"edits":{"walls":{"__proto__":{"move":1}}}}'), /not a valid id/);
+  refuse({ options: ['<img>'] }, /not a valid id/);
+  assert.equal(readDesign('{', base, defs).design, null);
+  assert.equal(readDesign('null', base, defs).design, null);
+  const got = readDesign({ format: 'cabin-design', version: 1, baseline: { id: base.id, rev: 'old' }, options: ['future'], edits: { walls: { attic: { move: 1 } } } }, base, defs);
+  assert.equal(got.warnings.length, 3);
+  assert.deepEqual([got.design.options, got.design.edits.walls], [['future'], { attic: { move: 1 } }]);
+});
+
+test('a design survives a link, and damaged links are refused', async () => {
+  const d = design({ name: 'Größe & “x”', options: ['extension'], edits: { walls: { kit_s: { move: 1.25 } } } });
+  const { link } = await shareLink(d, base, new URL('https://example.com/a/?q=1#old'));
+  const back = readDesign(await designInAddress(new URL(link).hash), base, defs).design;
+  assert.equal(contentKey(back), contentKey(d));
+  assert.equal(back.name, d.name);
+  assert.equal(await designInAddress('#other'), null);
+  await assert.rejects(decodeDesign((await encodeDesign(d, base)).slice(0, 40)));
+  await assert.rejects(decodeDesign('q123'));
+  assert.equal((await shareLink(d, base, new URL('file:///x.html'))).link, null);
+});
+
+test('lengths can be typed the way people write them', () => {
+  for (const [text, want] of [['12\' 6"', 12.5], ['12′ 6″', 12.5], ['12 6', 12.5], ['12.5', 12.5], ['6"', 0.5], ['6 in', 0.5], ['3ft', 3]]) near(parseFt(text), want, 0.001);
+  assert.equal(parseFt('abc'), null);
+});
+
+/** Just enough of the viewer for the store. */
+function fakeViewer() {
+  const fns = [];
+  return {
+    baseModel: base, variantDefs: defs, design: emptyDesign(''), get hasDesign() { return true; },
+    on(fn) { fns.push(fn); },
+    setDesign(next, { label } = {}) {
+      const before = this.design;
+      this.design = next;
+      for (const fn of fns) fn('design', { label, before });
+    }
+  };
+}
+const fakeStorage = () => {
+  const m = new Map();
+  return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+};
+const start = (storage) => { const viewer = fakeViewer(); const store = new DesignStore(viewer, storage); store.resume(); return { viewer, store }; };
+
+test('changes are saved as they are made, undo steps back, and today stays untouched', () => {
+  const storage = fakeStorage();
+  const { viewer, store } = start(storage);
+  assert.equal(store.current, null);
+  viewer.setDesign({ ...viewer.design, options: ['extension'] }, { label: 'Extension' });
+  viewer.setDesign({ ...viewer.design, edits: { walls: { kit_s: { move: 1 } }, openings: {} } }, { label: 'Move wall' });
+  const again = start(storage);
+  assert.equal(contentKey(again.viewer.design), contentKey(viewer.design));
+  assert.equal(store.step(-1), 'Move wall');
+  assert.deepEqual(viewer.design.edits.walls, {});
+  assert.equal(store.step(1), 'Move wall');
+  store.duplicate();
+  viewer.setDesign({ ...viewer.design, options: [] }, { label: 'x' });
+  assert.deepEqual(store.list().map((e) => e.design.options.length).sort(), [0, 1]);
+  store.open(null);
+  assert.equal(viewer.design.options.length, 0);
+  assert.equal(store.list().length, 2);
+});
+
+test('a received design never replaces one of your own', () => {
+  const { viewer, store } = start(fakeStorage());
+  viewer.setDesign({ ...viewer.design, options: ['extension'] }, { label: 'x' });
+  const mine = viewer.design;
+  store.receive({ ...design({ options: ['fire-pit'] }), name: mine.name });
+  assert.equal(store.list().length, 2);
+  assert.equal(new Set(store.list().map((e) => e.design.name)).size, 2);
+  assert.equal(store.receive({ ...viewer.design }).known, true);
+  assert.equal(store.list().length, 2);
+  const back = store.remove(store.current);
+  assert.equal(store.list().length, 1);
+  back();
+  assert.equal(store.list().length, 2);
+});
+
+test('without storage the app still works and says that nothing is kept', () => {
+  const { viewer, store } = start({ length: 0, key: () => null, getItem: () => null, setItem() { throw new Error('full'); }, removeItem() {} });
+  viewer.setDesign({ ...viewer.design, options: ['extension'] }, { label: 'x' });
+  assert.ok(store.trouble);
+  assert.equal(viewer.design.options.length, 1);
+  assert.deepEqual(toFile(viewer.design, base).options, ['extension']);
+});

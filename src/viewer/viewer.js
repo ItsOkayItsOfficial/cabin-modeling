@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FT, toV3, cameraYawFromFacing } from './units.js';
 import { Materials } from './materials.js';
-import { applyVariants, buildModel, indoors, roomAt } from './model.js';
+import { buildModel, indoors, roomAt } from './model.js';
 import { resolveOptions } from './options.js';
+import { applyDesign, contentKey, editCount, emptyDesign } from '../design.js';
 import { makeSky } from './sky.js';
 import { OcclusionRenderer } from './occlusion.js';
 import { SEASONS, dayLength, lightFor, sunPosition } from './sun.js';
@@ -41,6 +42,8 @@ export class CabinViewer {
     this.variantDefs = variantDefs;
     this.activeVariants = [];
     this.wanted = [];
+    this.design = emptyDesign();
+    this.report = []; // edits that could not be carried out in full
     this.highlight = false;
     this.comparing = false; // true while today's cabin is shown instead of the design
     this.stash = null; // the side of the comparison that is not on screen; today's cabin stays valid as options change
@@ -128,8 +131,10 @@ export class CabinViewer {
 
   rebuild() {
     const old = this.content;
-    const defs = this.comparing ? [] : this.variantDefs.filter((v) => this.activeVariants.includes(v.id));
-    this.merged = applyVariants(this.baseModel, defs);
+    const built = applyDesign(this.baseModel, this.variantDefs, this.comparing ? emptyDesign() : this.design);
+    this.merged = built.model;
+    // `plain` is the design without its free-form edits, which are measured from it.
+    if (!this.comparing) Object.assign(this, { report: built.report, plain: built.plain });
     this.mats.setFinish(this.merged.finish);
     this.content = buildModel(this.merged, this.mats, { highlight: this.highlight, reuse: old });
     if (old) {
@@ -161,7 +166,7 @@ export class CabinViewer {
    * is not moved, even where today there is a wall or no floor, until they take a step.
    */
   setCompare(on) {
-    if (on === this.comparing || (on && !this.activeVariants.length)) return;
+    if (on === this.comparing || (on && !this.hasDesign)) return;
     this.comparing = on;
     this.walk.hold = this.mode === 'walk' && (on || !!this.walk.hold);
     const other = this.stash;
@@ -190,19 +195,41 @@ export class CabinViewer {
     return inside ? 'You are standing where there is a wall or fixture today. Step away to see past it.' : '';
   }
 
-  /** Requests a set of remodel options by id. Clashing ones are resolved (see options.js); `[]` is the as-built house. */
-  setVariants(ids) {
-    // Changing an option is a change to the design, so that is what comes back on screen.
+  /** The model of the design, also while today's cabin is on screen. */
+  get designed() {
+    return this.comparing ? this.stash.merged : this.merged;
+  }
+
+  /** True when the design differs from today's cabin. */
+  get hasDesign() {
+    return this.activeVariants.length > 0 || editCount(this.design) > 0;
+  }
+
+  /** Requests a set of remodel options by id. Clashing ones are resolved (see options.js); `[]` turns them all off. */
+  setVariants(ids, label = 'Remodel options') {
+    const known = new Set(this.variantDefs.map((d) => d.id));
+    // Options from another version of the app stay in the design, although nothing here can show them.
+    const foreign = this.design.options.filter((id) => !known.has(id));
+    this.setDesign({ ...this.design, options: [...resolveOptions(this.variantDefs, ids).wanted, ...foreign] }, { label });
+  }
+
+  /** The one way a design changes. `label` names the step for undo; without one, the change is not a new step. */
+  setDesign(design, { label = null } = {}) {
+    // A change belongs to the design, so that is what comes back on screen.
     this.setCompare(false);
-    const { wanted, active, reasons } = resolveOptions(this.variantDefs, ids);
-    const same = active.join() === this.activeVariants.join();
-    Object.assign(this, { wanted, activeVariants: active, reasons });
-    if (same) return this.emit('rebuilt', this.merged);
-    this.rebuild();
-    if (this.mode === 'walk') {
-      this.collide(this.walk);
-      this.applyWalkCamera();
+    const before = this.design;
+    const { wanted, active, reasons } = resolveOptions(this.variantDefs, design.options);
+    const same = active.join() === this.activeVariants.join() && contentKey({ ...design, options: [] }) === contentKey({ ...before, options: [] });
+    Object.assign(this, { design, wanted, activeVariants: active, reasons });
+    if (same) this.emit('rebuilt', this.merged);
+    else {
+      this.rebuild();
+      if (this.mode === 'walk') {
+        this.collide(this.walk);
+        this.applyWalkCamera();
+      }
     }
+    this.emit('design', { label, before });
   }
 
   /** Tints parts that options have added. */
@@ -369,6 +396,23 @@ export class CabinViewer {
     this.flight = { t: 0, dur: 1.1, p0: this.camera.position.clone(), p1: pos, t0: this.controls.target.clone(), t1: target };
   }
 
+  /** Straight down on the house with the roof lifted, fitted to the part of the window that `inset` (pixels) leaves free. */
+  goToPlan(inset = {}) {
+    if (this.mode === 'walk') this.setMode('orbit', { keepCamera: true });
+    this.setRoof(false);
+    const rects = this.merged.floors.filter((f) => f.ceiling).map((f) => f.rect);
+    const [x0, y0, x1, y1] = [0, 1, 2, 3].map((i) => Math[i < 2 ? 'min' : 'max'](...rects.map((r) => r[i])));
+    const { clientWidth: W, clientHeight: H } = this.canvas;
+    const { left = 0, right = 0, top = 0, bottom = 0 } = inset;
+    const free = [Math.max(80, W - left - right), Math.max(80, H - top - bottom)];
+    const ftPerPx = Math.max((x1 - x0) / free[0], (y1 - y0) / free[1]) * 1.12;
+    const height = (ftPerPx * H) / 2 / Math.tan(THREE.MathUtils.degToRad(ORBIT_FOV / 2));
+    const x = (x0 + x1) / 2 + ((right - left) / 2) * ftPerPx;
+    const y = (y0 + y1) / 2 - ((bottom - top) / 2) * ftPerPx;
+    const z = this.merged.floorZ + this.merged.ceilingHeight;
+    this.flyTo(toV3(x, y - 0.02, z + height), toV3(x, y, z));
+  }
+
   resetView() {
     this.goToView('default');
     this.emit('reset');
@@ -511,7 +555,7 @@ export class CabinViewer {
       else if (k === 'b') this.setCompare(!this.comparing);
       else if (k === 'm') this.setMode(this.mode === 'walk' ? 'orbit' : 'walk');
       else if (k === 'l') this.toggleRoof();
-      else if (this.mode === 'orbit' && e.target === c) this.orbitKey(e);
+      else if (this.mode === 'orbit' && e.target === c && !e.defaultPrevented) this.orbitKey(e);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
@@ -784,6 +828,7 @@ export class CabinViewer {
       layers: { ...this.layers },
       variants: [...this.activeVariants],
       requested: [...this.wanted],
+      edits: structuredClone(this.design.edits),
       comparing: this.comparing,
       light: { ...this.light },
       camera: this.camera.position.toArray().map((n) => +(n / FT).toFixed(1)),

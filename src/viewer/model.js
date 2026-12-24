@@ -6,16 +6,11 @@ import { buildRoofs } from './roof.js';
 import { buildCeilings } from './ceilings.js';
 import { BUILDERS } from './furniture.js';
 import { VEHICLES } from './vehicles.js';
+import { FOOTPRINT } from './edits.js';
 import { buildSite, buildDeck, buildPaths, buildChimney } from './site.js';
 
 const REGISTRY = { ...BUILDERS, ...VEHICLES };
 
-/** Plan footprints (width, depth in feet) for items that should block walking but carry no `size`. */
-const FOOTPRINT = {
-  tubChair: [2.6, 2.6], carvedChair: [2.4, 2.2], lampTable: [1.2, 1.2], toilet: [1.5, 2.2], stool: [1.2, 0.7], jeep: [5, 11.2], globe: [1, 1],
-  propaneTank: [2.4, 2.4], stump: [2, 2], snowyCedar: [0.8, 0.8], bareTree: [0.8, 0.8], post: [0.4, 0.4], cartBin: [2, 2.4], gasGrill: [4.4, 2],
-  firePit: [4.6, 4.6], adirondack: [2.2, 2.4], aspen: [0.6, 0.6], umbrella: [3.2, 3.2], patioChair: [2, 1.9], patioHeater: [1.4, 1.4], planter: [1.8, 1.8], officeChair: [1.6, 1.6]
-};
 const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign', 'closetRod', 'entrySoffit', 'pendant', 'openShelf', 'porchRoof', 'shrub', 'grassClump']);
 
 const PARTS = ['walls', 'rooms', 'floors', 'roofs', 'items', 'decks', 'skylights', 'paths'];

@@ -14,6 +14,7 @@ const SECTIONS = [
   ['other', 'Other proposals', null]
 ];
 const MIXED = 'mixed';
+export const ENGINEER_NOTE = 'These are visual studies. Opening ceilings, moving or removing walls and adding on are structural changes: have an engineer review them first. The model does not know which walls carry load.';
 
 export function mountRemodel(viewer, announce, close) {
   const defs = viewer.variantDefs;
@@ -22,7 +23,7 @@ export function mountRemodel(viewer, announce, close) {
   let syncs = [];
 
   const apply = (off, on, msg) => {
-    viewer.setVariants([...viewer.wanted.filter((id) => !off.includes(id)), ...on]);
+    viewer.setVariants([...viewer.wanted.filter((id) => !off.includes(id)), ...on], msg);
     announce(msg);
   };
 
@@ -108,21 +109,21 @@ export function mountRemodel(viewer, announce, close) {
 
   const sync = () => syncs.forEach((f) => f());
 
-  function content() {
-    syncs = [];
+  function content(history) {
+    syncs = [history.sync];
     const title = el('h2');
     const tint = el('input', { type: 'checkbox', id: 'opt-highlight', onchange: (e) => viewer.setHighlight(e.target.checked) });
-    const reset = el('button', { type: 'button', text: 'Clear all', onclick: () => { viewer.setVariants([]); announce('As built'); } });
+    const reset = el('button', { type: 'button', text: 'Clear all', onclick: () => { viewer.setVariants([], 'Clear options'); announce('All options off'); } });
     syncs.push(() => {
       tint.checked = !!viewer.highlight;
       reset.hidden = !viewer.wanted.length;
       title.textContent = viewer.activeVariants.length ? `Remodel · ${viewer.activeVariants.length} on` : 'Remodel';
     });
     const out = [
-      el('div', { class: 'head' }, title, reset, el('button', { type: 'button', 'aria-label': 'Close remodel panel', text: '✕', onclick: close })),
+      el('div', { class: 'head' }, title, reset, ...history.buttons, el('button', { type: 'button', 'aria-label': 'Close remodel panel', text: '✕', onclick: close })),
       ...SECTIONS.map(section).filter(Boolean),
       el('div', { class: 'row' }, tint, el('label', { for: 'opt-highlight' }, document.createTextNode('Highlight added parts'), el('small', { text: 'Tints what the options add.' }))),
-      el('p', { class: 'note', text: 'These are visual studies. Opening ceilings, removing walls and adding on are structural changes: have an engineer review them first. The model does not know which walls carry load.' })
+      el('p', { class: 'note', text: ENGINEER_NOTE })
     ];
     sync();
     return out;

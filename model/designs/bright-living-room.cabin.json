@@ -1,0 +1,24 @@
+{
+  "format": "cabin-design",
+  "version": 1,
+  "name": "Bright living room, bigger closet",
+  "notes": "Written by hand as an example of the design format.\nOpen rafters and skylights over the living and dining rooms, a wider and lower dining window, and a primary closet 3 feet deeper.",
+  "options": [
+    "ceiling-living-open",
+    "ceiling-dining-open",
+    "skylight-living",
+    "kitchen-island",
+    "siding-cedar",
+    "trim-black"
+  ],
+  "edits": {
+    "walls": {
+      "mas_closet": { "move": -3 },
+      "gst_closet": { "move": 0.5 }
+    },
+    "openings": {
+      "win_picture": { "move": 0.5, "width": 10, "sill": 1.5 },
+      "win_kitchen": { "sill": 3.6 }
+    }
+  }
+}

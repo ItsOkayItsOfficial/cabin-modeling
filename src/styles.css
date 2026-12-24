@@ -65,6 +65,11 @@ body.walking #view { cursor: crosshair; }
   padding: 8px 14px 9px;
   max-width: min(70vw, 360px);
 }
+#titlechip { padding-right: 44px; }
+#btn-designs { position: absolute; right: 4px; top: 50%; margin-top: -18px; min-height: 36px; padding: 0 8px; }
+#btn-designs::after { content: ''; position: absolute; inset: -14px -5px -14px -360px; border-radius: var(--radius); clip-path: none; }
+#titlechip { overflow: hidden; }
+#titlechip p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #titlechip h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: 0.01em; }
 #titlechip p { margin: 1px 0 0; font-size: 12px; color: var(--ink-dim); }
 
@@ -202,6 +207,64 @@ button[aria-pressed='true']:hover, button[aria-expanded='true']:hover { backgrou
 .panel select:disabled, .panel input:disabled + label { opacity: 0.55; }
 .panel .note { border-top: 1px solid var(--line); margin: 0; padding: 10px 0; font-size: 12px; }
 
+/* Edit mode */
+.marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
+.marks path { fill: none; stroke-width: 1.5; }
+.mark.on path { stroke: #ffc55c; stroke-width: 2; }
+.mark.on polygon { fill: rgba(255, 190, 84, 0.34); }
+.mark.was path { stroke: rgba(255, 255, 255, 0.6); stroke-dasharray: 4 4; }
+.mark.was polygon { fill: none; }
+.mark.hover path { stroke: #fff; }
+.mark.hover polygon { fill: rgba(255, 255, 255, 0.22); }
+.mark.fixed path { stroke: #cfd6d3; stroke-dasharray: 6 4; }
+.mark.fixed polygon { fill: rgba(200, 210, 206, 0.2); }
+.marks .dimline { stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)); }
+.tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.dim {
+  position: absolute; transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 6px;
+  background: #0f1718; color: #fff; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.grip { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; display: grid; place-items: center; pointer-events: auto; touch-action: none; cursor: grab; }
+.grip[hidden] { display: none; }
+.grip::before {
+  content: ''; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 2px solid #20170a; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+}
+.grip::after { content: '↔'; position: absolute; color: var(--accent-ink); font: 700 15px/1 system-ui, sans-serif; transform: rotate(var(--turn, 0)); }
+.grip.start, .grip.end { width: 32px; margin-left: -16px; }
+.grip.start::before, .grip.end::before { width: 9px; height: 22px; border-radius: 4px; transform: rotate(var(--turn, 0)); }
+.grip.start::after, .grip.end::after { content: ''; }
+body.dragging, body.dragging .grip, body.dragging #view { cursor: grabbing; }
+body.editing #view.over { cursor: pointer; }
+body.editing #labels { display: none; }
+
+.panel .head .icon { padding: 0 8px; }
+button[aria-disabled='true'] { opacity: 0.35; cursor: default; }
+.panel input[type='text'] {
+  font: inherit; font-size: 13px; min-width: 0; width: 100%; min-height: 36px; padding: 0 8px;
+  color: var(--ink); background: #26312f; border: 1px solid var(--line); border-radius: 8px;
+}
+.panel input[aria-invalid] { border-color: #ff9d8a; }
+.panel .len { display: grid; grid-template-columns: 1fr 36px 78px 36px; gap: 2px 4px; align-items: center; padding: 3px 2px; }
+.panel .len input { text-align: center; }
+.panel .len button { min-height: 36px; padding: 0; justify-content: center; font-size: 18px; border-color: var(--line); }
+.panel .field { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
+.panel .line { min-height: 36px; border-color: var(--line); background: rgba(255, 255, 255, 0.04); }
+.panel .acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
+.panel p.why { margin: 8px 2px; }
+.panel ul.changes, .panel ul.designs { list-style: none; padding: 0; }
+.panel ul.changes li { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; align-items: center; }
+.panel .link { justify-content: flex-start; min-height: 32px; padding: 0 2px; white-space: normal; text-align: left; font-size: 13px; }
+.panel .small { min-height: 32px; padding: 0 8px; font-size: 12px; color: var(--ink-dim); }
+.panel ul.designs button:not(.line) { display: block; width: 100%; padding: 7px 10px; text-align: left; white-space: normal; border-color: var(--line); }
+.panel ul.designs strong { display: block; color: var(--ink); overflow-wrap: anywhere; }
+.panel ul.designs small { color: var(--ink-dim); }
+.panel ul.designs button[aria-current] { border-color: var(--accent); background: rgba(233, 184, 114, 0.16); }
+.panel .broken { padding: 7px 10px; }
+.panel .msg { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin: 4px 0 10px; }
+.panel .msg.bad { border-left-color: #ff9d8a; }
+.panel .msg p { margin: 0 0 4px; color: var(--ink); }
+.panel p.notes { white-space: pre-line; overflow-wrap: anywhere; }
+
 #joystick {
   position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px);
   width: 120px; height: 120px; border-radius: 50%;
@@ -217,12 +280,17 @@ button[aria-pressed='true']:hover, button[aria-expanded='true']:hover { backgrou
   .toolbar button span { font-size: 12.5px; }
   .toolbar { justify-content: flex-start; }
   .hint { top: auto; right: auto; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 66px); max-width: 92vw; text-align: center; }
+  body:has(#panel.docked:not([hidden])) .hint { visibility: hidden; }
   #titlechip { max-width: 62vw; }
   .panel.docked { left: 8px; right: 8px; width: auto; max-height: 45vh; }
-  .panel select { min-height: 42px; font-size: 16px; }
+  .panel select, .panel input[type='text'] { min-height: 42px; font-size: 16px; }
+  .panel .len { grid-template-columns: 1fr 42px 86px 42px; }
+  .panel .len button { min-height: 42px; }
+  .panel .link, .panel .small { min-height: 40px; }
 }
 @media (max-width: 440px) {
   /* Icons only; labels stay available to assistive technology. */
+  #btn-about { display: none; } /* reached from the Designs panel */
   .toolbar { gap: 1px; padding: 4px; }
   .toolbar button { padding: 0; min-width: 37px; justify-content: center; }
   .toolbar button svg { width: 21px; height: 21px; }
