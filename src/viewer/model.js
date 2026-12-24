@@ -1,0 +1,179 @@
+import * as THREE from 'three';
+import { FT, toV3, yawFromFacing } from './units.js';
+import { Batch, mergeStatic } from './kit.js';
+import { buildWalls } from './walls.js';
+import { buildRoofs } from './roof.js';
+import { BUILDERS } from './furniture.js';
+import { VEHICLES } from './vehicles.js';
+import { buildSite, buildChimney } from './site.js';
+
+const REGISTRY = { ...BUILDERS, ...VEHICLES };
+
+/** Plan footprints (width, depth in feet) for items that should block walking but carry no `size`. */
+const FOOTPRINT = {
+  tubChair: [2.6, 2.6], carvedChair: [2.4, 2.2], lampTable: [1.2, 1.2], toilet: [1.5, 2.2], stool: [1.2, 0.7], jeep: [5, 11.2], globe: [1, 1],
+  propaneTank: [2.4, 2.4], stump: [2, 2], snowyCedar: [0.8, 0.8], bareTree: [0.8, 0.8], post: [0.4, 0.4], cartBin: [2, 2.4], gasGrill: [4.4, 2],
+  umbrella: [3.2, 3.2], patioChair: [2, 1.9], patioHeater: [1.4, 1.4], planter: [1.8, 1.8], officeChair: [1.6, 1.6]
+};
+const NO_BLOCK = new Set(['rug', 'cushion', 'frame', 'tv', 'curtains', 'ceilingFan', 'flushLight', 'barLight', 'garland', 'valance', 'upperRun', 'hood', 'towelBar', 'wallShelf', 'opener', 'landing', 'ottoman', 'counterItems', 'duck', 'star', 'doorLeaf', 'coffeeNook', 'brickStep', 'sign']);
+
+const PARTS = ['walls', 'rooms', 'floors', 'roofs', 'items'];
+
+/** Merges variant overlays onto a baseline (see docs/MODEL_FORMAT.md). The baseline object is never mutated. */
+export function applyVariants(base, variants = []) {
+  const m = structuredClone(base);
+  m.variants = variants.map(({ id, name }) => ({ id, name }));
+  for (const v of variants) {
+    for (const key of PARTS) {
+      const gone = new Set(v.remove?.[key] ?? []);
+      if (gone.size) m[key] = m[key].filter((e) => !gone.has(e.id));
+      for (const [id, change] of Object.entries(v.patch?.[key] ?? {})) {
+        const target = m[key].find((e) => e.id === id);
+        if (!target) throw new Error(`Variant "${v.id}" patches unknown ${key} "${id}"`);
+        const { openings, ...rest } = change;
+        Object.assign(target, rest);
+        for (const [oid, oc] of Object.entries(openings ?? {})) {
+          const i = target.openings.findIndex((o) => o.id === oid);
+          if (oc === null) target.openings.splice(i, 1);
+          else if (i >= 0) Object.assign(target.openings[i], oc);
+          else target.openings.push({ id: oid, ...oc });
+        }
+      }
+      m[key].push(...structuredClone(v.add?.[key] ?? []).map((e) => ({ ...e, variant: v.id })));
+    }
+  }
+  return m;
+}
+
+const rectsOf = (r) => [r.rect, ...(r.rects ?? [])];
+const inRect = ([a, b, c, d], x, y) => x >= a && x <= c && y >= b && y <= d;
+export const roomAt = (model, x, y) => model.rooms.find((r) => rectsOf(r).some((q) => inRect(q, x, y)));
+
+function standingHeight(model, ground) {
+  const { deck } = model.site;
+  const steps = model.items.filter((i) => i.type === 'landing' || i.type === 'brickStep');
+  return (x, y) => {
+    const room = roomAt(model, x, y);
+    let z = room ? (room.floorZ ?? model.floorZ) : null;
+    if (z == null) {
+      // Thresholds between rooms count as house floor.
+      const f = model.floors.find((q) => inRect(q.rect, x, y));
+      if (f) z = f.z;
+    }
+    if (z == null && deck.parts.some((p) => inRect(p, x, y))) z = deck.z;
+    if (z == null && inRect(deck.stairs.rect, x, y)) z = deck.z * (1 - (y - deck.stairs.rect[1]) / (deck.stairs.rect[3] - deck.stairs.rect[1]));
+    if (z == null) z = ground.driveD(x, y) < 0.4 || ground.houseD(x, y) < 4 ? Math.max(-0.45, ground.height(x, y)) : ground.height(x, y);
+    for (const s of steps) if (Math.hypot(s.pos[0] - x, s.pos[1] - y) < 1.9) z = Math.max(z, s.type === 'landing' ? 0.43 : 0.55);
+    return Math.max(z, -3);
+  };
+}
+
+function tint(group, M) {
+  const cache = new Map();
+  group.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    if (!cache.has(o.material)) {
+      const c = o.material.clone();
+      c.userData = o.material.userData;
+      if (c.emissive) {
+        c.color.lerp(new THREE.Color('#e9a73f'), 0.45);
+        c.emissive.set('#e08a1e');
+        c.emissiveIntensity = 0.13;
+      }
+      cache.set(o.material, c);
+    }
+    o.material = cache.get(o.material);
+  });
+}
+
+/** Builds every mesh for a (possibly variant-merged) model. Geometry is authored in feet; `root` scales it to metres. */
+export function buildModel(model, M) {
+  const root = new THREE.Group();
+  root.name = 'cabin-model';
+  root.scale.setScalar(FT);
+  const roofGroup = new THREE.Group();
+  roofGroup.name = 'roof-lift';
+  root.add(roofGroup);
+
+  const site = buildSite(model, M);
+  root.add(site.group);
+  const standZ = standingHeight(model, site.ground);
+  const colliders = [...site.colliders];
+  const obbs = [];
+  const registry = [];
+  const roofSnow = [];
+  const lights = [];
+  const rooms = new Map(model.rooms.map((r) => [r.id, r]));
+
+  const place = (item, parentHouse, parentRoof) => {
+    const build = REGISTRY[item.type];
+    if (!build) throw new Error(`Unknown item type "${item.type}" (${item.id})`);
+    const g = new THREE.Group();
+    g.name = item.id;
+    build(g, item, M);
+    const snowBits = [];
+    g.traverse((o) => { if (o.userData.snow) snowBits.push(o); });
+    let snowGroup = null;
+    if (snowBits.length) {
+      snowGroup = new THREE.Group();
+      for (const s of snowBits) snowGroup.add(s);
+      mergeStatic(snowGroup);
+    }
+    mergeStatic(g);
+    if (snowGroup) g.add(snowGroup);
+    const [x, y] = item.pos;
+    const room = rooms.get(item.room);
+    const floor = room ? (room.floorZ ?? model.floorZ) : item.on === 'deck' ? model.site.deck.z : item.z != null ? model.floorZ : site.ground.driveD(x, y) < 0.5 ? model.site.driveway.z : Math.max(-0.45, site.ground.height(x, y));
+    const z = item.ceiling ? floor + model.ceilingHeight : floor + (item.z ?? 0);
+    g.position.set(x, z, -y);
+    g.rotation.y = yawFromFacing(item.facing ?? 180);
+    (item.ceiling ? parentRoof : parentHouse).add(g);
+    registry.push({ obj: g, snow: snowGroup, layer: item.layer ?? 'furnishings', item });
+    if (item.light) lights.push({ item, z: z + (item.ceiling ? -1.1 : item.type === 'lampTable' ? 4.1 : 0) });
+    if (!item.ceiling && !NO_BLOCK.has(item.type) && (item.z ?? 0) < 1.5) {
+      const s = FOOTPRINT[item.type] ?? item.size;
+      if (s) obbs.push({ cx: x, cy: y, hw: s[0] / 2, hd: (s[1] ?? s[0]) / 2, facing: item.facing ?? 180, layer: item.layer ?? 'furnishings', id: item.id });
+    }
+  };
+
+  const ids = ['base', ...new Set(PARTS.flatMap((k) => model[k].map((e) => e.variant).filter(Boolean)))];
+  for (const id of ids) {
+    const own = (k) => model[k].filter((e) => (e.variant ?? 'base') === id);
+    const sub = { ...model, ...Object.fromEntries(PARTS.map((k) => [k, own(k)])) };
+    const house = new THREE.Group();
+    const upper = new THREE.Group();
+    const w = buildWalls(sub, M);
+    house.add(w.group);
+    colliders.push(...w.colliders);
+    const B = new Batch();
+    for (const f of sub.floors) B.box({ t: M.get(f.mat), n: M.c('#6f665a'), s: M.c('#6f665a'), e: M.c('#6f665a'), w: M.c('#6f665a') }, f.rect[0], f.rect[2], f.rect[1], f.rect[3], f.z - 0.5, f.z);
+    house.add(B.build('floors'));
+    const r = buildRoofs(sub, M, { vents: id === 'base' });
+    upper.add(r.group);
+    roofSnow.push(r.snow);
+    for (const item of sub.items) place(item, house, upper);
+    if (id !== 'base') { tint(house, M); tint(upper, M); }
+    root.add(house);
+    roofGroup.add(upper);
+  }
+  root.add(buildChimney(model, M));
+
+  const labels = model.rooms.map((r) => ({
+    id: r.id, name: r.name, dims: r.dims, variant: r.variant,
+    pos: toV3((r.rect[0] + r.rect[2]) / 2, (r.rect[1] + r.rect[3]) / 2, (r.floorZ ?? model.floorZ) + 3)
+  }));
+
+  return {
+    root, roofGroup, registry, colliders, obbs, labels, lights, standZ,
+    circles: site.circles,
+    trees: site.trees,
+    setSnow(on) {
+      site.setSnow(on);
+      for (const s of roofSnow) s.visible = on;
+      for (const r of registry) if (r.snow) r.snow.visible = on;
+    },
+    dispose() {
+      root.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); });
+    }
+  };
+}

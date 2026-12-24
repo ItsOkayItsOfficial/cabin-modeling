@@ -1,0 +1,279 @@
+/** Toolbar, panels, labels and accessibility glue. All text from model data is inserted with textContent. */
+import { roomAt } from './viewer/model.js';
+
+const CONF_COLORS = { sketch: '#6fb3a0', photo: '#e9b872', estimate: '#d98a8a' };
+
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v === true) n.setAttribute(k, '');
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k) n.append(k);
+  return n;
+}
+
+export function mountUI(viewer) {
+  const $ = (id) => document.getElementById(id);
+  const panel = $('panel');
+  const live = $('live');
+  const hint = $('hint');
+  const labelHost = $('labels');
+  const buttons = { views: $('btn-views'), rooms: $('btn-rooms'), layers: $('btn-layers'), about: $('btn-about') };
+  let openPanel = null;
+  let hintTimer = 0;
+
+  const announce = (msg) => {
+    live.textContent = '';
+    setTimeout(() => (live.textContent = msg), 30);
+  };
+
+  // ---------- hint line ----------
+  const orbitHint = () => {
+    if (matchMedia('(pointer: coarse)').matches) return hint.replaceChildren(document.createTextNode('Drag to orbit · pinch to zoom · two fingers to pan'));
+    hint.replaceChildren(
+      document.createTextNode('Drag to orbit · scroll to zoom · right-drag to pan · '),
+      el('kbd', { text: 'L' }),
+      document.createTextNode(' lifts the roof')
+    );
+  };
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const walkHint = () => {
+    if (touch) return hint.replaceChildren(document.createTextNode('Stick to walk · drag to look'));
+    hint.replaceChildren(
+      el('kbd', { text: 'W' }), el('kbd', { text: 'A' }), el('kbd', { text: 'S' }), el('kbd', { text: 'D' }),
+      document.createTextNode(' / arrows to move · drag to look · '),
+      el('kbd', { text: 'Shift' }),
+      document.createTextNode(' to run · '),
+      el('kbd', { text: 'M' }),
+      document.createTextNode(' for orbit')
+    );
+  };
+  const showHint = (fn, ms = 9000) => {
+    fn();
+    hint.classList.remove('faded');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => hint.classList.add('faded'), ms);
+  };
+
+  // ---------- panels ----------
+  function closePanel(returnFocus = true) {
+    if (!openPanel) return;
+    const b = buttons[openPanel];
+    panel.hidden = true;
+    b.setAttribute('aria-expanded', 'false');
+    openPanel = null;
+    if (returnFocus) b.focus();
+  }
+
+  function togglePanel(name, build) {
+    if (openPanel === name) return closePanel();
+    if (openPanel) closePanel(false);
+    panel.replaceChildren(...build());
+    panel.hidden = false;
+    panel.setAttribute('role', 'region');
+    panel.setAttribute('aria-label', buttons[name].textContent.trim());
+    buttons[name].setAttribute('aria-expanded', 'true');
+    openPanel = name;
+    panel.focus({ preventScroll: true });
+  }
+
+  const viewsContent = () => {
+    const m = viewer.model;
+    const grid = el('div', { class: 'grid' });
+    for (const v of m.views) {
+      grid.append(el('button', { type: 'button', text: v.name, onclick: () => { viewer.goToView(v.id); announce(`View: ${v.name}`); } }));
+    }
+    const spots = el('div', { class: 'grid' });
+    for (const s of m.spots) {
+      spots.append(el('button', { type: 'button', text: s.name, onclick: () => { viewer.goToSpot(s.id); announce(`Walking: ${s.name}`); } }));
+    }
+    return [el('h2', { text: 'Camera views' }), grid, el('h3', { text: 'Walk outside' }), spots];
+  };
+
+  const roomsContent = () => {
+    const grid = el('div', { class: 'grid' });
+    for (const r of viewer.model.rooms) {
+      if (!r.spawn) continue;
+      const b = el('button', { type: 'button', onclick: () => { viewer.goToRoom(r.id); announce(`Inside: ${r.name}`); } }, document.createTextNode(r.name));
+      if (r.variant) b.append(el('span', { class: 'tag', text: 'proposed' }));
+      grid.append(b);
+    }
+    return [el('h2', { text: 'Step inside' }), el('p', { text: 'Places you at eye level in the room. Use W A S D or the arrow keys to walk, and drag to look around.' }), grid];
+  };
+
+  const LAYER_DEFS = [
+    ['furnishings', 'Furnishings', 'Furniture, kitchen, bathrooms, lighting'],
+    ['vehicles', 'Vehicles and stored items', 'Jeep, SUV, firewood, propane tanks, bins (movable)'],
+    ['decor', 'Decor', 'Rugs, art, plants, small items'],
+    ['trees', 'Trees', 'Ponderosa forest (placement is a stylised estimate)'],
+    ['snow', 'Snow', 'Winter conditions, as photographed'],
+    ['labels', 'Room labels', 'Visible when the roof is lifted']
+  ];
+
+  const layersContent = () => {
+    const out = [el('h2', { text: 'Layers' })];
+    for (const [key, name, sub] of LAYER_DEFS) {
+      const id = `layer-${key}`;
+      const input = el('input', { type: 'checkbox', id, onchange: (e) => viewer.setLayer(key, e.target.checked) });
+      input.checked = viewer.layers[key] !== false;
+      out.push(el('div', { class: 'row' }, input, el('label', { for: id }, document.createTextNode(name), el('small', { text: sub }))));
+    }
+    const fx = el('input', { type: 'checkbox', id: 'fx-detail', onchange: (e) => viewer.setDetail(e.target.checked, true) });
+    fx.checked = viewer.detail;
+    out.push(el('div', { class: 'row' }, fx, el('label', { for: 'fx-detail' }, document.createTextNode('Contact shading'), el('small', { text: 'Softer corners and depth. Turn off if movement feels slow.' }))));
+    if (viewer.variantDefs.length) {
+      out.push(el('h3', { text: 'Proposed variants' }));
+      for (const v of viewer.variantDefs) {
+        const id = `variant-${v.id}`;
+        const input = el('input', { type: 'checkbox', id, onchange: (e) => {
+          const set = new Set(viewer.activeVariants);
+          if (e.target.checked) set.add(v.id); else set.delete(v.id);
+          viewer.setVariants([...set]);
+          announce(`${v.name} ${e.target.checked ? 'shown' : 'hidden'}`);
+        } });
+        input.checked = viewer.activeVariants.includes(v.id);
+        const label = el('label', { for: id }, document.createTextNode(v.name), el('small', { text: v.summary ?? '' }));
+        out.push(el('div', { class: 'row' }, input, label));
+      }
+      out.push(el('p', { text: 'Variants are shown in amber and are never part of the baseline model.' }));
+    }
+    return out;
+  };
+
+  const aboutContent = () => {
+    const m = viewer.baseModel;
+    const out = [el('h2', { text: 'About this model' }), el('p', { text: m.description })];
+    out.push(el('h3', { text: 'Controls' }));
+    const ctl = [
+      ['Orbit', 'Drag to rotate, scroll or pinch to zoom, right-drag or two fingers to pan. With the canvas focused, arrow keys rotate and + / − zoom.'],
+      ['Walk', 'W A S D or arrows to move, Q / E or ← → to turn, drag to look, Shift to run. On touch, use the on-screen stick and drag to look.'],
+      ['Roof', 'L lifts or lowers the roof so you can inspect every room from above.'],
+      ['Reset', 'R returns to the default three-quarter front view with the roof on.'],
+      ['Mode', 'M switches between orbit and walk. H opens this panel, Esc closes panels.']
+    ];
+    out.push(el('ul', {}, ...ctl.map(([k, v]) => el('li', {}, el('strong', { text: `${k}: ` }), document.createTextNode(v)))));
+    out.push(el('h3', { text: 'How accurate is it?' }));
+    const legend = el('ul');
+    for (const [k, v] of Object.entries(m.confidenceLegend)) {
+      legend.append(el('li', {}, el('span', { class: 'swatch', style: `background:${CONF_COLORS[k] ?? '#999'}` }), el('strong', { text: `${k}: ` }), document.createTextNode(v)));
+    }
+    out.push(legend);
+    out.push(el('h3', { text: 'Notable assumptions and estimates' }));
+    out.push(el('ul', {}, ...m.assumptions.map((a) => el('li', { text: a }))));
+    out.push(el('p', { text: 'Source photographs and sketches are private and are not included in this file.' }));
+    return out;
+  };
+
+  buttons.views.addEventListener('click', () => togglePanel('views', viewsContent));
+  buttons.rooms.addEventListener('click', () => togglePanel('rooms', roomsContent));
+  buttons.layers.addEventListener('click', () => togglePanel('layers', layersContent));
+  buttons.about.addEventListener('click', () => togglePanel('about', aboutContent));
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePanel();
+    else if (e.key.toLowerCase() === 'h' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey) togglePanel('about', aboutContent);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (openPanel && !panel.contains(e.target) && !$('toolbar').contains(e.target)) closePanel(false);
+  });
+
+  // ---------- main toolbar ----------
+  const btnOrbit = $('btn-orbit');
+  const btnWalk = $('btn-walk');
+  const btnRoof = $('btn-roof');
+  btnOrbit.addEventListener('click', () => { viewer.setMode('orbit'); });
+  btnWalk.addEventListener('click', () => { viewer.setMode('walk'); });
+  btnRoof.addEventListener('click', () => viewer.toggleRoof());
+  $('btn-reset').addEventListener('click', () => { viewer.resetView(); announce('View reset'); });
+
+  const syncMode = () => {
+    const walking = viewer.mode === 'walk';
+    btnOrbit.setAttribute('aria-pressed', String(!walking));
+    btnWalk.setAttribute('aria-pressed', String(walking));
+    document.body.classList.toggle('walking', walking);
+    $('joystick').hidden = !(walking && matchMedia('(pointer: coarse)').matches);
+    showHint(walking ? walkHint : orbitHint);
+    announce(walking ? 'Walk mode' : 'Orbit mode');
+  };
+  const syncRoof = () => {
+    const lifted = !viewer.roofOn;
+    btnRoof.setAttribute('aria-pressed', String(lifted));
+    $('roof-label').textContent = lifted ? 'Roof lifted' : 'Lift roof';
+    announce(lifted ? 'Roof lifted' : 'Roof on');
+  };
+
+  // ---------- subtitle: current room ----------
+  const subtitle = $('subtitle');
+  const baseSubtitle = subtitle.textContent;
+  let lastRoom = null;
+  const syncRoom = () => {
+    if (viewer.mode !== 'walk') { subtitle.textContent = baseSubtitle; lastRoom = null; return; }
+    const r = roomAt(viewer.model, viewer.walk.x, viewer.walk.y);
+    const name = r ? `Inside · ${r.name}` : 'Outside';
+    if (name !== lastRoom) { lastRoom = name; subtitle.textContent = name; }
+  };
+
+  // ---------- labels ----------
+  const labelEls = new Map();
+  const rebuildLabels = () => {
+    labelHost.replaceChildren();
+    labelEls.clear();
+    for (const l of viewer.content.labels) {
+      const s = el('span', { text: l.name, class: l.variant ? 'proposed' : '' });
+      s.hidden = true;
+      labelHost.append(s);
+      labelEls.set(l.id, { el: s, l });
+    }
+  };
+  const placeLabels = () => {
+    const show = viewer.layers.labels && !viewer.roofOn && viewer.mode === 'orbit' && !viewer.roofAnim;
+    for (const { el: s, l } of labelEls.values()) {
+      if (!show) { s.hidden = true; continue; }
+      const p = viewer.project(l.pos);
+      if (!p) { s.hidden = true; continue; }
+      s.hidden = false;
+      s.style.left = `${p.x}px`;
+      s.style.top = `${p.y}px`;
+    }
+  };
+
+  viewer.on((type) => {
+    if (type === 'mode') { syncMode(); syncRoom(); }
+    else if (type === 'roof') syncRoof();
+    else if (type === 'rebuilt') { rebuildLabels(); if (openPanel) closePanel(false); }
+    else if (type === 'frame') { placeLabels(); }
+    else if (type === 'walk') syncRoom();
+    else if (type === 'room') syncRoom();
+  });
+  rebuildLabels();
+  showHint(orbitHint, 12000);
+
+  // ---------- touch joystick ----------
+  const joy = $('joystick');
+  const knob = $('joyknob');
+  let joyId = null;
+  const moveJoy = (e) => {
+    const r = joy.getBoundingClientRect();
+    let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const len = Math.hypot(dx, dy);
+    if (len > 1) { dx /= len; dy /= len; }
+    knob.style.transform = `translate(${dx * 34}px, ${dy * 34}px)`;
+    viewer.setJoystick(dx, dy);
+  };
+  joy.addEventListener('pointerdown', (e) => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); moveJoy(e); });
+  joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) moveJoy(e); });
+  const endJoy = (e) => {
+    if (e.pointerId !== joyId) return;
+    joyId = null;
+    knob.style.transform = '';
+    viewer.setJoystick(0, 0);
+  };
+  joy.addEventListener('pointerup', endJoy);
+  joy.addEventListener('pointercancel', endJoy);
+
+  return { announce, closePanel };
+}
