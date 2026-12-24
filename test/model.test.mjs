@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { applyVariants, roomAt } from '../src/viewer/model.js';
 import { makeGround } from '../src/viewer/terrain.js';
+import { ceilingPlan } from '../src/viewer/ceilings.js';
+import { exposedEnd, roofUnderside } from '../src/viewer/roof.js';
 import { ceilingOptions, resolveOptions } from '../src/viewer/options.js';
 
 const base = JSON.parse(readFileSync(new URL('../model/baseline.json', import.meta.url)));
@@ -122,4 +124,30 @@ test('extension rooms have the sizes written on the plan', () => {
   near(gap('x_w', 'x_part_n'), ft(14, 6), 0.1, 'bedroom east-west');
   near(gap('x_bed_s', 'x_n'), ft(17), 0.1, 'bedroom north-south');
   near(gap('x_closet_s', 'x_n'), ft(7), 0.45, 'closet north-south');
+});
+
+test('roof ends stay out of the rooms where two roofs meet', () => {
+  const m = merge(['extension']);
+  const outdoor = (r, x) => exposedEnd(r, x, m.roofs, r.y);
+  const main = m.roofs.find((r) => r.x[0] === 0 && !r.trusses);
+  for (const [a, b, fa] of outdoor(main, main.x[0])) assert.ok(!Number.isFinite(fa) || fa >= Math.min(...[a, b].map((y) => Math.min(...m.roofs.filter((r) => r.variant).map((r) => roofUnderside(r)(0, y))))), 'house gable starts above the hallway roof');
+  assert.deepEqual(exposedEnd(base.roofs[0], base.roofs[0].x[0], base.roofs, base.roofs[0].y).map((e) => e[2]), [-Infinity, -Infinity], 'as-built gables are whole');
+});
+
+test('a removed wall joins equal ceilings and leaves a header between different ones', () => {
+  const cell = (ids, x, y) => {
+    const p = ceilingPlan(merge(ids));
+    return p.cells.find((c) => x > p.xs[c.i] && x < p.xs[c.i + 1] && y > p.ys[c.j] && y < p.ys[c.j + 1]);
+  };
+  const both = ['wall-living-primary', 'wall-primary-hall', 'ceiling-living-open', 'ceiling-master-open'];
+  assert.equal(cell(both, 8, 16.2).kind, 'open');
+  assert.ok(cell(both.slice(0, 3), 8, 16.2).header);
+  assert.ok(cell(['extension', 'ceiling-x_bed-open', 'ceiling-x_hall-open'], -14.8, 20).header);
+});
+
+test('without the coffee nook the kitchen ceiling ends on one line', () => {
+  const p = ceilingPlan(merge(['wall-nook', 'ceiling-kitchen-cottage']));
+  const south = new Map();
+  for (const c of p.cells) if (c.kind === 'cottage') south.set(c.i, Math.min(south.get(c.i) ?? 99, p.ys[c.j]));
+  assert.ok(Math.max(...south.values()) - Math.min(...south.values()) < 0.5, [...south.values()].join());
 });

@@ -5,6 +5,7 @@
     "summary": "Joins the two rooms. The bookcase, hutch and pictures on this wall go too.",
     "group": "walls",
     "cut": {"liv_s": [[0.46, 17.9]]},
+    "patch": {"walls": {"mas_closet": {"endFinish": "wallMaster"}}},
     "remove": {"items": ["art_l1", "art_l2", "art_l3", "art_m1", "art_m2", "art_m3", "bookcase", "hutch", "book_tower_1", "book_tower_2", "air_purifier"]}
   },
   {
@@ -20,6 +21,7 @@
     "summary": "Removes the bifold closets and gives their depth to the bedroom. The bathroom doorway stays.",
     "group": "walls",
     "cut": {"mas_closet": [[3.9, 12.83]]},
+    "patch": {"walls": {"hall_s": {"span": [18.04, 38.08]}, "pbath_w": {"t": 0.4}, "mas_closet": {"endFinish": "wallMaster"}}},
     "remove": {"walls": ["mas_closet_n"]}
   },
   {
@@ -34,15 +36,20 @@
     "name": "Hall coat closet",
     "summary": "Opens the closet to the hall as an alcove.",
     "group": "walls",
-    "cut": {"hall_s": [[18.6, 23.0]]}
+    "cut": {"hall_s": [[18.6, 23.0]]},
+    "patch": {"walls": {"pbath_w": {"byN": [[10.2, 12.44, "wallHall"]]}}}
   },
   {
     "id": "wall-nook",
     "name": "Coffee nook, hall to kitchen",
     "summary": "Opens the kitchen to the hall and dining room. The coffee nook, buffet and pictures go too.",
     "group": "walls",
-    "cut": {"hall_n": [[24.04, 26.96]], "kit_s": [[24.04, 26.96]]},
-    "remove": {"walls": ["nook_w"], "items": ["nook", "art_h1", "buffet", "art_d1", "art_d2"]}
+    "cut": {"hall_n": [[24.04, 26.96]], "kit_s": [[24.04, 26.94]]},
+    "patch": {
+      "walls": {"hall_e": {"span": [12.44, 22.04]}, "kit_s": {"endFinish": "wallHall"}},
+      "rooms": {"kitchen": {"rects": []}, "hall": {"rects": [[18.3, 12.6, 19.65, 16.08], [22.4, 19.46, 26.96, 21.84]]}}
+    },
+    "remove": {"walls": ["nook_w", "nook_e"], "items": ["nook", "art_h1", "buffet", "art_d1", "art_d2"]}
   },
   {
     "id": "door-primary-flip",

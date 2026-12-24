@@ -37,7 +37,7 @@
       ],
       "rooms": [
         {"id": "x_bed", "name": "New bedroom", "rect": [-29.5, 12.67, -15.05, 29.7], "ceiling": "vault", "spawn": {"pos": [-16.6, 14.6], "facing": 305}, "conf": "sketch", "dims": "14′6″ × 17′0″ (plan)"},
-        {"id": "x_hall", "name": "New hallway and entry", "rect": [-15.05, 18.36, -5.57, 21.89], "rects": [[-5.57, 12.86, 0, 21.05]], "spawn": {"pos": [-2.0, 18.9], "facing": 272}, "conf": "sketch"},
+        {"id": "x_hall", "name": "New hallway and entry", "rect": [-14.46, 18.36, -5.57, 21.89], "rects": [[-5.57, 12.86, 0, 21.05]], "spawn": {"pos": [-2.0, 18.9], "facing": 272}, "conf": "sketch"},
         {"id": "x_closet", "name": "New walk-in closet", "rect": [-14.46, 22.33, -2.5, 29.7], "rects": [[-2.5, 28.2, 0, 29.7]], "spawn": {"pos": [-13.4, 25.6], "facing": 88}, "conf": "sketch", "dims": "11′9″ × 7′0″ (plan)"},
         {"id": "x_bath", "name": "New bath", "rect": [-14.46, 6.99, -8.63, 17.92], "spawn": {"pos": [-12.6, 16.9], "facing": 160}, "conf": "sketch"}
       ],

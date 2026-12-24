@@ -25,7 +25,7 @@ function cutWall(wall, cuts) {
   let runs = [wall.span];
   for (const [p, q] of cuts) runs = runs.flatMap(([a, b]) => (q <= a || p >= b ? [[a, b]] : [[a, p], [q, b]].filter(([c, d]) => d - c > 0.05)));
   return runs.map((span, i) => ({
-    ...wall, id: i ? `${wall.id}~${i + 1}` : wall.id, span, cutEnds: [span[0] !== wall.span[0], span[1] !== wall.span[1]],
+    ...wall, id: i ? `${wall.id}~${i + 1}` : wall.id, span, runEnd: true, cutEnds: [span[0] !== wall.span[0], span[1] !== wall.span[1]],
     openings: (wall.openings ?? []).filter((o) => o.span[0] >= span[0] && o.span[1] <= span[1])
   }));
 }
@@ -198,7 +198,7 @@ export function buildModel(model, M, { highlight = false, reuse = null } = {}) {
     const B = new Batch();
     for (const f of sub.floors) B.box({ t: M.get(f.mat), n: M.c('#6f665a'), s: M.c('#6f665a'), e: M.c('#6f665a'), w: M.c('#6f665a') }, f.rect[0], f.rect[2], f.rect[1], f.rect[3], f.z - 0.5, f.z);
     house.add(B.build('floors'));
-    const r = buildRoofs(sub, M, { vents: id === 'base' });
+    const r = buildRoofs(sub, M, { vents: id === 'base', roofs: model.roofs });
     upper.add(r.group);
     roofSnow.push(r.snow);
     for (const item of sub.items) place(item, house, upper);

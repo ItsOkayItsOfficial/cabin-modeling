@@ -55,10 +55,17 @@ export function buildWalls(model, M) {
         const L = M.get(finishAt(loBy, lo, mid));
         const H = M.get(finishAt(hiBy, hi, mid));
         const inner = interiorIsHi ? H : L;
-        const end = (cut) => (cut ? inner : clad ? M.get('siding') : H);
-        const first = i === 0 ? (a0 === w.span[0] + eps ? end(w.cutEnds?.[0]) : cap) : null;
-        const last = i === s.length - 2 ? (a1 === w.span[1] - eps ? end(w.cutEnds?.[1]) : cap) : null;
+        const cutEnd = (e) => (w.cutEnds?.[e] && w.endFinish) || null;
+        const end = (e) => (w.endFinish ? M.get(w.endFinish) : w.cutEnds?.[e] ? inner : clad ? M.get('siding') : H);
+        const first = i === 0 ? (a0 === w.span[0] + eps ? end(0) : cap) : null;
+        const last = i === s.length - 2 ? (a1 === w.span[1] - eps ? end(1) : cap) : null;
         put(ew ? { s: L, n: H, t: cap, b: cap, w: first, e: last } : { w: L, e: H, t: cap, b: cap, s: first, n: last }, s[i], s[i + 1], -half, half, h0, h1);
+        // Skirting turns the corner where a removed stretch leaves a bare end.
+        if (w.runEnd && h0 <= base && h1 > base + 1) for (const [e, here, a, out] of [[0, i === 0 && a0 === w.span[0] + eps, a0, -1], [1, i === s.length - 2 && a1 === w.span[1] - eps, a1, 1]]) {
+          const f = cutEnd(e) ?? finishAt(interiorIsHi ? hiBy : loBy, interiorIsHi ? hi : lo, mid);
+          const tr = trimFor(f);
+          if (here && w.cutEnds[e] && tr && tr !== 'trim') put(M.c(tr, 0.6), Math.min(a, a + out * 0.055), Math.max(a, a + out * 0.055), -half - 0.055, half + 0.055, base, base + (tr === 'greige' ? 0.42 : 0.4));
+        }
         if (h0 <= base && h1 > base + 1) for (const [f, sg] of [[finishAt(loBy, lo, mid), -1], [finishAt(hiBy, hi, mid), 1]]) {
           const tr = trimFor(f);
           if (f === 'studs') studs(s[i], s[i + 1], sg, h1);

@@ -50,6 +50,9 @@ Each JSON file in `model/variants/` holds one remodel option or an array of them
 
 - `patch` changes existing parts by `id`. Within `openings`, `null` deletes one and a new id adds one. Patches are shallow, so give `leaf` whole. An unknown id raises an error.
 - `cut` takes stretches out of a wall and leaves the rest, with its openings, standing.
+- `endFinish` on a wall names the finish of its end faces. Use it with `cut` when the end belongs to a different room than the wall's own faces.
+
+Ceilings follow the same data. Where a removed wall joins two rooms with the same ceiling, the ceiling runs through; where the ceilings or roofs differ, the wall line carries on above the gap as a header (`ceilingPlan` in `src/viewer/ceilings.js`). Gables and rake boards are clipped where another roof meets them, so no exterior finish shows indoors (`exposedEnd` in `src/viewer/roof.js`).
 - Options sharing a `choice` become one dropdown, and the last one picked wins. An option missing something it `needs`, or whose `blockedBy` is on, is held back and returns when the obstacle goes.
 
 Active options merge in stages: every `add`, then every `patch`, `remove` and `cut`. One option can therefore remove a part that another patches. `npm test` merges every pair of options and checks the result.
