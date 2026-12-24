@@ -1,0 +1,811 @@
+[
+ {
+  "id": "deck-small",
+  "name": "Compact, 12′ × 9′6″",
+  "summary": "Off the sliding door only. Most of the patio furniture goes.",
+  "choice": "deck",
+  "choiceLabel": "Back deck size",
+  "asBuilt": "As built, 18′ × 14′ plus the strip by the dining room",
+  "assumptions": [
+   "Deck, porch, path and planting sizes are suggestions, not measured or approved plans. The property line and setbacks are not modelled.",
+   "The back deck and the extension’s own deck are separate choices and can be used together."
+  ],
+  "site": {
+   "deck": {
+    "z": 1.2,
+    "parts": [
+     [
+      1.4,
+      32.7,
+      13.4,
+      42.2
+     ]
+    ],
+    "stairs": {
+     "rect": [
+      4.6,
+      42.2,
+      12.3,
+      46.0
+     ],
+     "steps": 3
+    },
+    "skirts": [
+     [
+      1.4,
+      32.7,
+      1.4,
+      42.2
+     ],
+     [
+      12.3,
+      42.2,
+      13.4,
+      42.2
+     ],
+     [
+      13.4,
+      32.7,
+      13.4,
+      42.2
+     ]
+    ]
+   }
+  },
+  "remove": {
+   "items": [
+    "umbrella",
+    "cover_smoker",
+    "cover_table",
+    "shepherd",
+    "patio_chair_1",
+    "patio_chair_2",
+    "patio_heater"
+   ]
+  },
+  "patch": {
+   "items": {
+    "cover_chair": {
+     "pos": [
+      10.6,
+      39.6
+     ]
+    },
+    "deck_box": {
+     "pos": [
+      2.9,
+      43.6
+     ]
+    }
+   }
+  },
+  "group": "outdoor"
+ },
+ {
+  "id": "deck-wrap",
+  "name": "Wrapped around the big pine",
+  "summary": "The deck continues on all sides of the tree, with an opening around the trunk.",
+  "choice": "deck",
+  "site": {
+   "deck": {
+    "z": 1.2,
+    "parts": [
+     [
+      1.4,
+      32.7,
+      19.7,
+      46.8
+     ],
+     [
+      19.7,
+      32.7,
+      31.3,
+      38.6
+     ],
+     [
+      25.1,
+      38.6,
+      31.3,
+      46.8
+     ],
+     [
+      19.7,
+      43.8,
+      25.1,
+      46.8
+     ]
+    ],
+    "stairs": {
+     "rect": [
+      4.6,
+      46.8,
+      12.3,
+      50.6
+     ],
+     "steps": 3
+    },
+    "skirts": [
+     [
+      1.4,
+      32.7,
+      1.4,
+      46.8
+     ],
+     [
+      12.3,
+      46.8,
+      31.3,
+      46.8
+     ],
+     [
+      31.3,
+      32.7,
+      31.3,
+      46.8
+     ]
+    ]
+   }
+  },
+  "patch": {
+   "items": {
+    "planter": {
+     "pos": [
+      29.9,
+      45.4
+     ],
+     "on": "deck",
+     "z": 0.3
+    }
+   }
+  },
+  "group": "outdoor",
+  "choiceLabel": "Back deck size"
+ },
+ {
+  "id": "deck-large",
+  "name": "Large, 18′ × 18′ and wider by the kitchen",
+  "summary": "4′ deeper into the yard and out to the kitchen’s east end.",
+  "choice": "deck",
+  "site": {
+   "deck": {
+    "z": 1.2,
+    "parts": [
+     [
+      1.4,
+      32.7,
+      19.7,
+      50.8
+     ],
+     [
+      19.7,
+      32.7,
+      36.2,
+      38.6
+     ]
+    ],
+    "stairs": {
+     "rect": [
+      4.6,
+      50.8,
+      12.3,
+      54.6
+     ],
+     "steps": 3
+    }
+   }
+  },
+  "patch": {
+   "items": {
+    "deck_box": {
+     "pos": [
+      2.9,
+      52.0
+     ]
+    },
+    "hose": {
+     "pos": [
+      34.8,
+      32.8
+     ],
+     "on": "deck"
+    }
+   }
+  },
+  "group": "outdoor",
+  "choiceLabel": "Back deck size"
+ },
+ {
+  "id": "porch-cover",
+  "name": "Covered porch over the deck",
+  "summary": "A low lean-to roof on two posts, about 12′ × 9′, outside the living room slider.",
+  "assumptions": [
+   "The porch roof ties into the main roof at a slope of about 1 in 14. Heavy Sierra snow load will drive its real size."
+  ],
+  "remove": {
+   "items": [
+    "umbrella"
+   ]
+  },
+  "add": {
+   "items": [
+    {
+     "id": "porch_roof",
+     "type": "porchRoof",
+     "pos": [
+      7.5,
+      36.7
+     ],
+     "facing": 0,
+     "room": null,
+     "layer": "roofing",
+     "size": [
+      12.4,
+      11.4
+     ],
+     "hi": 10.25,
+     "lo": 9.45,
+     "beamAt": 4.5,
+     "floorZ": 0,
+     "z": 0.001,
+     "lift": true
+    },
+    {
+     "id": "porch_post_w",
+     "type": "post",
+     "pos": [
+      2.0,
+      41.2
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "h": 7.55,
+     "color": "#4d262d",
+     "on": "deck",
+     "z": 0.4
+    },
+    {
+     "id": "porch_post_e",
+     "type": "post",
+     "pos": [
+      13.0,
+      41.2
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "h": 7.55,
+     "color": "#4d262d",
+     "on": "deck",
+     "z": 0.4
+    }
+   ]
+  },
+  "group": "outdoor"
+ },
+ {
+  "id": "fire-pit",
+  "name": "Fire pit and seating",
+  "summary": "A stone ring on a gravel circle in the back yard, with four chairs and a path from the deck steps.",
+  "add": {
+   "paths": [
+    {
+     "id": "fire_pad",
+     "pos": [
+      20,
+      60.5
+     ],
+     "radius": 7.6,
+     "mat": "gravel"
+    },
+    {
+     "id": "fire_path",
+     "points": [
+      [
+       8.4,
+       43.5
+      ],
+      [
+       8.6,
+       50.5
+      ],
+      [
+       10,
+       55.5
+      ],
+      [
+       13.6,
+       58.8
+      ]
+     ],
+     "width": 3.4,
+     "mat": "gravel"
+    }
+   ],
+   "items": [
+    {
+     "id": "fire_pit",
+     "type": "firePit",
+     "pos": [
+      20,
+      60.5
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site"
+    },
+    {
+     "id": "fire_chair_0",
+     "type": "adirondack",
+     "pos": [
+      21.78,
+      65.39
+     ],
+     "facing": 200,
+     "room": null,
+     "layer": "site"
+    },
+    {
+     "id": "fire_chair_1",
+     "type": "adirondack",
+     "pos": [
+      25.02,
+      61.85
+     ],
+     "facing": 255,
+     "room": null,
+     "layer": "site"
+    },
+    {
+     "id": "fire_chair_2",
+     "type": "adirondack",
+     "pos": [
+      23.98,
+      57.16
+     ],
+     "facing": 310,
+     "room": null,
+     "layer": "site"
+    },
+    {
+     "id": "fire_chair_3",
+     "type": "adirondack",
+     "pos": [
+      17.4,
+      65.0
+     ],
+     "facing": 150,
+     "room": null,
+     "layer": "site"
+    }
+   ]
+  },
+  "group": "outdoor"
+ },
+ {
+  "id": "path-front",
+  "name": "Flagstone path, front",
+  "summary": "From the driveway along the front to the west door, or to the new entry when the extension is on.",
+  "add": {
+   "paths": [
+    {
+     "id": "front_path",
+     "points": [
+      [
+       43.2,
+       -8.2
+      ],
+      [
+       34,
+       -8.6
+      ],
+      [
+       18,
+       -8
+      ],
+      [
+       3,
+       -7.6
+      ],
+      [
+       -3.6,
+       -3.5
+      ],
+      [
+       -4.2,
+       5
+      ],
+      [
+       -3.9,
+       12
+      ],
+      [
+       -3.4,
+       18.6
+      ],
+      [
+       -1.2,
+       18.7
+      ]
+     ],
+     "width": 3.4,
+     "mat": "flagstone"
+    }
+   ]
+  },
+  "group": "outdoor"
+ },
+ {
+  "id": "path-back",
+  "name": "Flagstone path, back",
+  "summary": "From the east gate past the garage door to the deck.",
+  "add": {
+   "paths": [
+    {
+     "id": "back_path",
+     "points": [
+      [
+       63.8,
+       41.6
+      ],
+      [
+       54,
+       42.6
+      ],
+      [
+       44,
+       42.8
+      ],
+      [
+       37,
+       40.4
+      ],
+      [
+       33.4,
+       36.2
+      ],
+      [
+       29,
+       35.4
+      ]
+     ],
+     "width": 3.4,
+     "mat": "flagstone"
+    }
+   ]
+  },
+  "group": "outdoor"
+ },
+ {
+  "id": "plant-front",
+  "name": "Native bed along the front",
+  "summary": "Bitterbrush and bunchgrass below the windows.",
+  "assumptions": [
+   "Plants are typical of the northern Sierra. Check fire-safe clearance rules before planting near the house."
+  ],
+  "add": {
+   "items": [
+    {
+     "id": "bed_f0",
+     "type": "shrub",
+     "pos": [
+      2.6,
+      -3.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 3,
+     "s": 0.8
+    },
+    {
+     "id": "bed_f1",
+     "type": "grassClump",
+     "pos": [
+      6.2,
+      -3.9
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 4,
+     "s": 0.77
+    },
+    {
+     "id": "bed_f2",
+     "type": "shrub",
+     "pos": [
+      9.6,
+      -4.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 5,
+     "s": 0.83
+    },
+    {
+     "id": "bed_f3",
+     "type": "grassClump",
+     "pos": [
+      13.4,
+      -3.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 6,
+     "s": 0.78
+    },
+    {
+     "id": "bed_f4",
+     "type": "shrub",
+     "pos": [
+      17,
+      -3.9
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 7,
+     "s": 0.76
+    },
+    {
+     "id": "bed_f5",
+     "type": "grassClump",
+     "pos": [
+      24.8,
+      -4.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 8,
+     "s": 0.83
+    },
+    {
+     "id": "bed_f6",
+     "type": "shrub",
+     "pos": [
+      29,
+      -3.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 9,
+     "s": 0.93
+    },
+    {
+     "id": "bed_f7",
+     "type": "grassClump",
+     "pos": [
+      33,
+      -3.9
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 10,
+     "s": 0.91
+    },
+    {
+     "id": "bed_f8",
+     "type": "shrub",
+     "pos": [
+      36.4,
+      -4.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 11,
+     "s": 0.9
+    }
+   ]
+  },
+  "group": "outdoor"
+ },
+ {
+  "id": "plant-aspens",
+  "name": "Aspen grove, front yard",
+  "summary": "Five quaking aspens west of the front lawn. In leaf from spring to autumn.",
+  "add": {
+   "items": [
+    {
+     "id": "aspen_0",
+     "type": "aspen",
+     "pos": [
+      -9,
+      -13
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "h": 24,
+     "seed": 8
+    },
+    {
+     "id": "aspen_1",
+     "type": "aspen",
+     "pos": [
+      -5.4,
+      -17
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "h": 28,
+     "seed": 9
+    },
+    {
+     "id": "aspen_2",
+     "type": "aspen",
+     "pos": [
+      -11.6,
+      -20
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "h": 21,
+     "seed": 10
+    },
+    {
+     "id": "aspen_3",
+     "type": "aspen",
+     "pos": [
+      -2.6,
+      -12.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "h": 19,
+     "seed": 11
+    },
+    {
+     "id": "aspen_4",
+     "type": "aspen",
+     "pos": [
+      -7,
+      -23
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "h": 26,
+     "seed": 12
+    }
+   ]
+  },
+  "group": "outdoor"
+ },
+ {
+  "id": "plant-back",
+  "name": "Back yard planting",
+  "summary": "Shrubs and grasses beside the deck and along the rear fence.",
+  "add": {
+   "items": [
+    {
+     "id": "bed_b0",
+     "type": "shrub",
+     "pos": [
+      -0.6,
+      36
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 20,
+     "s": 0.92
+    },
+    {
+     "id": "bed_b1",
+     "type": "grassClump",
+     "pos": [
+      -0.8,
+      40.5
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 21,
+     "s": 1.01
+    },
+    {
+     "id": "bed_b2",
+     "type": "shrub",
+     "pos": [
+      34.4,
+      40.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 22,
+     "s": 0.93
+    },
+    {
+     "id": "bed_b3",
+     "type": "grassClump",
+     "pos": [
+      16,
+      72
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 23,
+     "s": 0.9
+    },
+    {
+     "id": "bed_b4",
+     "type": "shrub",
+     "pos": [
+      23,
+      71.6
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 24,
+     "s": 0.88
+    },
+    {
+     "id": "bed_b5",
+     "type": "grassClump",
+     "pos": [
+      30,
+      72
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 25,
+     "s": 0.91
+    },
+    {
+     "id": "bed_b6",
+     "type": "shrub",
+     "pos": [
+      38,
+      71.4
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 26,
+     "s": 1.13
+    },
+    {
+     "id": "bed_b7",
+     "type": "grassClump",
+     "pos": [
+      46,
+      72
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 27,
+     "s": 1.1
+    },
+    {
+     "id": "bed_b8",
+     "type": "shrub",
+     "pos": [
+      54,
+      71.7
+     ],
+     "facing": 180,
+     "room": null,
+     "layer": "site",
+     "seed": 28,
+     "s": 1.09
+    }
+   ]
+  },
+  "group": "outdoor"
+ }
+]

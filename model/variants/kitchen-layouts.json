@@ -1,0 +1,299 @@
+[
+ {
+  "id": "kitchen-island",
+  "name": "Island with seating",
+  "summary": "The peninsula goes. A 5′ × 2′9″ island with two stools and two pendants stands between the counter and the coffee nook.",
+  "choice": "kitchen",
+  "choiceLabel": "Layout",
+  "asBuilt": "Peninsula, as built",
+  "assumptions": [
+   "The island is sized to the room: about 3′2″ to the counter and 2′ behind the stools. A larger one would not leave room to walk.",
+   "Kitchen cabinets, tops and pendants are placeholders. Plumbing and wiring are not modelled."
+  ],
+  "remove": {
+   "items": [
+    "peninsula",
+    "stool_3",
+    "basket_rack"
+   ]
+  },
+  "patch": {
+   "items": {
+    "base_n": {
+     "layout": [
+      "d",
+      "d",
+      "dw",
+      "sink",
+      "sink",
+      "d",
+      "d"
+     ],
+     "widths": [
+      1.95,
+      2.4,
+      2.0,
+      1.5,
+      1.5,
+      1.55,
+      1.55
+     ],
+     "start": 0
+    },
+    "stool_1": {
+     "pos": [
+      24.5,
+      24.55
+     ],
+     "facing": 0
+    },
+    "stool_2": {
+     "pos": [
+      26.9,
+      24.55
+     ],
+     "facing": 0
+    }
+   },
+   "rooms": {
+    "kitchen": {
+     "spawn": {
+      "pos": [
+       29.9,
+       28.6
+      ],
+      "facing": 250
+     }
+    }
+   }
+  },
+  "add": {
+   "items": [
+    {
+     "id": "base_nw_i",
+     "type": "baseRun",
+     "pos": [
+      24.0,
+      31.2
+     ],
+     "facing": 180,
+     "size": [
+      3.1,
+      2.0
+     ],
+     "layout": [
+      "d",
+      "d"
+     ],
+     "room": "kitchen"
+    },
+    {
+     "id": "island",
+     "type": "island",
+     "pos": [
+      25.7,
+      25.62
+     ],
+     "facing": 0,
+     "size": [
+      5.0,
+      2.75
+     ],
+     "room": "kitchen"
+    },
+    {
+     "id": "pendant_1",
+     "type": "pendant",
+     "pos": [
+      24.5,
+      25.7
+     ],
+     "facing": 0,
+     "ceiling": true,
+     "room": "kitchen"
+    },
+    {
+     "id": "pendant_2",
+     "type": "pendant",
+     "pos": [
+      26.9,
+      25.7
+     ],
+     "facing": 0,
+     "ceiling": true,
+     "room": "kitchen"
+    }
+   ]
+  },
+  "group": "kitchen"
+ },
+ {
+  "id": "kitchen-open",
+  "name": "Open plan, no peninsula",
+  "summary": "Kitchen and dining room become one space. The counter runs on along the north wall.",
+  "choice": "kitchen",
+  "remove": {
+   "items": [
+    "peninsula",
+    "stool_1",
+    "stool_2",
+    "stool_3"
+   ]
+  },
+  "patch": {
+   "items": {
+    "base_n": {
+     "layout": [
+      "d",
+      "d",
+      "dw",
+      "sink",
+      "sink",
+      "d",
+      "d"
+     ],
+     "widths": [
+      1.95,
+      2.4,
+      2.0,
+      1.5,
+      1.5,
+      1.55,
+      1.55
+     ],
+     "start": 0
+    }
+   }
+  },
+  "add": {
+   "items": [
+    {
+     "id": "base_nw_o",
+     "type": "baseRun",
+     "pos": [
+      24.0,
+      31.2
+     ],
+     "facing": 180,
+     "size": [
+      3.1,
+      2.0
+     ],
+     "layout": [
+      "d",
+      "d"
+     ],
+     "room": "kitchen"
+    }
+   ]
+  },
+  "group": "kitchen",
+  "choiceLabel": "Layout"
+ },
+ {
+  "id": "kitchen-bar",
+  "name": "Longer peninsula with raised bar",
+  "summary": "7′ long with a bar ledge and four stools facing the dining room.",
+  "choice": "kitchen",
+  "patch": {
+   "items": {
+    "peninsula": {
+     "pos": [
+      24.0,
+      28.6
+     ],
+     "size": [
+      7.2,
+      3.1
+     ],
+     "bar": true
+    },
+    "stool_1": {
+     "pos": [
+      22.3,
+      31.2
+     ]
+    },
+    "stool_2": {
+     "pos": [
+      22.3,
+      29.5
+     ]
+    },
+    "stool_3": {
+     "pos": [
+      22.3,
+      27.8
+     ]
+    }
+   }
+  },
+  "add": {
+   "items": [
+    {
+     "id": "stool_4",
+     "type": "stool",
+     "pos": [
+      22.3,
+      26.1
+     ],
+     "facing": 90,
+     "room": "kitchen"
+    }
+   ]
+  },
+  "group": "kitchen",
+  "choiceLabel": "Layout"
+ },
+ {
+  "id": "kitchen-shelves",
+  "name": "Open shelves on the north wall",
+  "summary": "In place of the upper cabinets either side of the window.",
+  "blockedBy": [
+   "window-kitchen"
+  ],
+  "remove": {
+   "items": [
+    "upper_nw",
+    "upper_ne",
+    "valance_n"
+   ]
+  },
+  "add": {
+   "items": [
+    {
+     "id": "shelf_nw",
+     "type": "openShelf",
+     "pos": [
+      24.7,
+      31.7
+     ],
+     "facing": 180,
+     "size": [
+      4.2,
+      0.9
+     ],
+     "z": 4.7,
+     "layer": "furnishings",
+     "room": "kitchen"
+    },
+    {
+     "id": "shelf_ne",
+     "type": "openShelf",
+     "pos": [
+      35.0,
+      31.7
+     ],
+     "facing": 180,
+     "size": [
+      3.4,
+      0.9
+     ],
+     "z": 4.7,
+     "room": "kitchen"
+    }
+   ]
+  },
+  "group": "kitchen"
+ }
+]

@@ -1,0 +1,278 @@
+[
+  {
+    "id": "wall-living-primary",
+    "name": "Living room / primary bedroom",
+    "summary": "Joins the two rooms. The bookcase, hutch and pictures on this wall go too.",
+    "group": "walls",
+    "cut": {"liv_s": [[0.46, 17.9]]},
+    "patch": {"walls": {"mas_closet": {"endFinish": "wallMaster"}}},
+    "remove": {"items": ["art_l1", "art_l2", "art_l3", "art_m1", "art_m2", "art_m3", "bookcase", "hutch", "book_tower_1", "book_tower_2", "air_purifier"]}
+  },
+  {
+    "id": "wall-primary-hall",
+    "name": "Primary bedroom / hall",
+    "summary": "Removes the wall that holds the bedroom door.",
+    "group": "walls",
+    "remove": {"walls": ["mas_hall"]}
+  },
+  {
+    "id": "wall-primary-closets",
+    "name": "Primary bedroom closets",
+    "summary": "Removes the bifold closets and gives their depth to the bedroom. The bathroom doorway stays.",
+    "group": "walls",
+    "cut": {"mas_closet": [[3.9, 12.83]]},
+    "patch": {"walls": {"hall_s": {"span": [18.04, 38.08]}, "pbath_w": {"t": 0.4}, "mas_closet": {"endFinish": "wallMaster"}}},
+    "remove": {"walls": ["mas_closet_n"]}
+  },
+  {
+    "id": "wall-guest-closet",
+    "name": "Guest bedroom closet",
+    "summary": "Removes the closet and squares up the room.",
+    "group": "walls",
+    "remove": {"walls": ["gst_closet", "gst_alc_s"]}
+  },
+  {
+    "id": "wall-hall-closet",
+    "name": "Hall coat closet",
+    "summary": "Opens the closet to the hall as an alcove.",
+    "group": "walls",
+    "cut": {"hall_s": [[18.6, 23.0]]},
+    "patch": {"walls": {"pbath_w": {"byN": [[10.2, 12.44, "wallHall"]]}}}
+  },
+  {
+    "id": "wall-nook",
+    "name": "Coffee nook, hall to kitchen",
+    "summary": "Opens the kitchen to the hall and dining room. The coffee nook, buffet and pictures go too.",
+    "group": "walls",
+    "cut": {"hall_n": [[24.04, 26.96]], "kit_s": [[24.04, 26.94]]},
+    "patch": {
+      "walls": {"hall_e": {"span": [12.44, 22.04]}, "kit_s": {"endFinish": "wallHall"}},
+      "rooms": {"kitchen": {"rects": []}, "hall": {"rects": [[18.3, 12.6, 19.65, 16.08], [22.4, 19.46, 26.96, 21.84]]}}
+    },
+    "remove": {"walls": ["nook_w", "nook_e"], "items": ["nook", "art_h1", "buffet", "art_d1", "art_d2"]}
+  },
+  {
+    "id": "door-primary-flip",
+    "name": "Hinged on the other side",
+    "summary": "Same opening, hinges swapped.",
+    "group": "doors",
+    "choice": "door-primary",
+    "choiceLabel": "Primary bedroom",
+    "asBuilt": "As built",
+    "patch": {"walls": {"mas_hall": {"openings": {"door_master": {"leaf": {"color": "doorWhite", "hinge": "lo", "swing": "w", "angle": 88}}}}}},
+    "blockedBy": ["wall-primary-hall"]
+  },
+  {
+    "id": "door-primary-open",
+    "name": "Cased opening, no door",
+    "summary": "Door removed, trim kept.",
+    "group": "doors",
+    "choice": "door-primary",
+    "choiceLabel": "Primary bedroom",
+    "asBuilt": "As built",
+    "patch": {"walls": {"mas_hall": {"openings": {"door_master": {"type": "opening", "lined": true}}}}},
+    "blockedBy": ["wall-primary-hall"]
+  },
+  {
+    "id": "door-primary-pair",
+    "name": "Narrow double doors",
+    "summary": "Two half-width leaves in the same opening.",
+    "group": "doors",
+    "choice": "door-primary",
+    "choiceLabel": "Primary bedroom",
+    "asBuilt": "As built",
+    "patch": {"walls": {"mas_hall": {"openings": {"door_master": {"leaf": {"color": "doorWhite", "pair": true, "swing": "w", "angle": 86}}}}}},
+    "blockedBy": ["wall-primary-hall"]
+  },
+  {
+    "id": "door-pbath-open",
+    "name": "Cased opening, no door",
+    "summary": "Door removed, trim kept.",
+    "group": "doors",
+    "choice": "door-pbath",
+    "choiceLabel": "Primary bath",
+    "asBuilt": "As built",
+    "remove": {"items": ["pbath_door"]},
+    "patch": {"walls": {"mas_closet": {"openings": {"door_pbath": {"lined": true}}}}}
+  },
+  {
+    "id": "door-pbath-pair",
+    "name": "Narrow double doors",
+    "summary": "Two half-width leaves opening into the bath.",
+    "group": "doors",
+    "choice": "door-pbath",
+    "choiceLabel": "Primary bath",
+    "asBuilt": "As built",
+    "remove": {"items": ["pbath_door"]},
+    "patch": {"walls": {"mas_closet": {"openings": {"door_pbath": {"type": "door", "leaf": {"color": "doorWhite", "pair": true, "swing": "e", "angle": 86}}}}}}
+  },
+  {
+    "id": "door-guest-flip",
+    "name": "Hinged on the other side",
+    "summary": "Same opening, hinges swapped.",
+    "group": "doors",
+    "choice": "door-guest",
+    "choiceLabel": "Guest bedroom",
+    "asBuilt": "As built",
+    "patch": {"walls": {"hall_s": {"openings": {"door_guest": {"leaf": {"color": "doorWhite", "hinge": "hi", "swing": "s", "angle": 88}}}}}}
+  },
+  {
+    "id": "door-guest-open",
+    "name": "Cased opening, no door",
+    "summary": "Door removed, trim kept.",
+    "group": "doors",
+    "choice": "door-guest",
+    "choiceLabel": "Guest bedroom",
+    "asBuilt": "As built",
+    "patch": {"walls": {"hall_s": {"openings": {"door_guest": {"type": "opening", "lined": true}}}}}
+  },
+  {
+    "id": "door-guest-pair",
+    "name": "Narrow double doors",
+    "summary": "Two half-width leaves in the same opening.",
+    "group": "doors",
+    "choice": "door-guest",
+    "choiceLabel": "Guest bedroom",
+    "asBuilt": "As built",
+    "patch": {"walls": {"hall_s": {"openings": {"door_guest": {"leaf": {"color": "doorWhite", "pair": true, "swing": "s", "angle": 86}}}}}}
+  },
+  {
+    "id": "door-bath2-flip",
+    "name": "Hinged on the other side",
+    "summary": "Same opening, hinges swapped.",
+    "group": "doors",
+    "choice": "door-bath2",
+    "choiceLabel": "Bath and laundry",
+    "asBuilt": "As built",
+    "patch": {"walls": {"hall_e": {"openings": {"door_bath2": {"leaf": {"color": "doorWhite", "hinge": "lo", "swing": "e", "angle": 82}}}}}}
+  },
+  {
+    "id": "door-bath2-out",
+    "name": "Swings into the hall",
+    "summary": "Frees floor space in the bath.",
+    "group": "doors",
+    "choice": "door-bath2",
+    "choiceLabel": "Bath and laundry",
+    "asBuilt": "As built",
+    "patch": {"walls": {"hall_e": {"openings": {"door_bath2": {"leaf": {"color": "doorWhite", "hinge": "hi", "swing": "w", "angle": 88}}}}}}
+  },
+  {
+    "id": "door-bath2-open",
+    "name": "Cased opening, no door",
+    "summary": "Door removed, trim kept.",
+    "group": "doors",
+    "choice": "door-bath2",
+    "choiceLabel": "Bath and laundry",
+    "asBuilt": "As built",
+    "patch": {"walls": {"hall_e": {"openings": {"door_bath2": {"type": "opening", "lined": true}}}}}
+  },
+  {
+    "id": "door-bath2-pair",
+    "name": "Narrow double doors",
+    "summary": "Two half-width leaves in the same opening.",
+    "group": "doors",
+    "choice": "door-bath2",
+    "choiceLabel": "Bath and laundry",
+    "asBuilt": "As built",
+    "patch": {"walls": {"hall_e": {"openings": {"door_bath2": {"leaf": {"color": "doorWhite", "pair": true, "swing": "e", "angle": 86}}}}}}
+  },
+  {
+    "id": "door-deck-wide",
+    "name": "Wide sliding glass wall",
+    "summary": "Four panels, 11′4″ wide and 7′2″ high, across the living room’s north wall.",
+    "group": "doors",
+    "choice": "door-deck",
+    "choiceLabel": "Living room to deck",
+    "asBuilt": "Sliding glass door, as built",
+    "remove": {
+      "items": [
+        "kindling"
+      ]
+    },
+    "patch": {
+      "walls": {
+        "ext_n": {
+          "openings": {
+            "slider_deck": {
+              "span": [
+                1.2,
+                12.5
+              ],
+              "head": 7.15,
+              "panels": 4
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "door-deck-french",
+    "name": "French doors",
+    "summary": "A pair of glazed doors, 6′0″ wide, opening onto the deck.",
+    "group": "doors",
+    "choice": "door-deck",
+    "choiceLabel": "Living room to deck",
+    "asBuilt": "Sliding glass door, as built",
+    "patch": {"walls": {"ext_n": {"openings": {"slider_deck": {"type": "door", "span": [5.0, 11.05], "head": 6.67, "leaf": {"color": "doorWhite", "pair": true, "glazed": true, "swing": "n", "angle": 0}}}}}}
+  },
+  {
+    "id": "door-west-glass",
+    "name": "Full-glass door",
+    "summary": "Replaces the solid door and storm door.",
+    "group": "doors",
+    "choice": "door-west",
+    "choiceLabel": "West entrance",
+    "asBuilt": "As built",
+    "patch": {"walls": {"ext_w": {"openings": {"door_west": {"storm": false, "leaf": {"color": "doorMaroon", "glazed": true, "hinge": "lo", "swing": "e", "angle": 0}}}}}},
+    "blockedBy": ["extension"]
+  },
+  {
+    "id": "new-living-primary-double",
+    "name": "Double doors",
+    "summary": "5′0″ pair opening into the bedroom.",
+    "group": "doors",
+    "choice": "new-living-primary",
+    "choiceLabel": "New: living room to primary bedroom",
+    "asBuilt": "No doorway",
+    "patch": {"walls": {"liv_s": {"openings": {"new_lp": {"sill": 0, "head": 6.67, "type": "door", "span": [10.2, 15.2], "leaf": {"color": "doorWhite", "pair": true, "swing": "s", "angle": 86}}}}}},
+    "remove": {"items": ["bookcase", "book_tower_1", "book_tower_2", "plant_m", "art_m2", "art_m3"]},
+    "blockedBy": ["wall-living-primary"]
+  },
+  {
+    "id": "new-living-primary-barn",
+    "name": "Sliding barn door",
+    "summary": "3′6″ opening, door slides along the living room wall.",
+    "group": "doors",
+    "choice": "new-living-primary",
+    "choiceLabel": "New: living room to primary bedroom",
+    "asBuilt": "No doorway",
+    "patch": {"walls": {"liv_s": {"openings": {"new_lp": {"sill": 0, "head": 6.67, "type": "opening", "lined": true, "span": [11.7, 15.2], "barn": {"side": "n", "park": "lo"}}}}}},
+    "remove": {"items": ["bookcase", "book_tower_1", "book_tower_2", "plant_m", "art_m2", "art_m3", "art_l2"]},
+    "blockedBy": ["wall-living-primary"]
+  },
+  {
+    "id": "new-living-primary-open",
+    "name": "Cased opening",
+    "summary": "5′0″ opening without doors.",
+    "group": "doors",
+    "choice": "new-living-primary",
+    "choiceLabel": "New: living room to primary bedroom",
+    "asBuilt": "No doorway",
+    "patch": {"walls": {"liv_s": {"openings": {"new_lp": {"sill": 0, "head": 6.67, "type": "opening", "lined": true, "span": [10.2, 15.2]}}}}},
+    "remove": {"items": ["bookcase", "book_tower_1", "book_tower_2", "plant_m", "art_m2", "art_m3"]},
+    "blockedBy": ["wall-living-primary"]
+  },
+  {
+    "id": "new-hall-kitchen-open",
+    "name": "Cased opening",
+    "summary": "Passage through the coffee nook, which goes.",
+    "group": "doors",
+    "choice": "new-hall-kitchen",
+    "choiceLabel": "New: hall to kitchen",
+    "asBuilt": "No doorway",
+    "patch": {"walls": {"hall_n": {"openings": {"new_hk": {"sill": 0, "head": 6.67, "type": "opening", "lined": true, "span": [24.75, 26.85]}}}}},
+    "remove": {"items": ["nook", "art_h1"]},
+    "blockedBy": ["wall-nook"]
+  }
+]

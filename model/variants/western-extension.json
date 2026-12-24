@@ -1,0 +1,120 @@
+[
+  {
+    "id": "extension",
+    "name": "Western extension",
+    "summary": "Bedroom, bath, walk-in closet, hallway and covered entry from the 8-21-20 preliminary plan.",
+    "group": "extension",
+    "assumptions": [
+      "Roof: the plan does not show one. Two gables at the cabin’s own pitch are assumed, and the vent in the existing west gable would need to move.",
+      "The plan labels the new bedroom vaulted; its ceiling follows the assumed roof.",
+      "The plan shows no door between the new bedroom and the hallway, so the opening is left open.",
+      "Window heights, finishes, the landing outside the slider and all furniture are placeholders.",
+      "The primary bedroom’s west window stays, but would look onto the covered entry, with less light and privacy.",
+      "The wall around the existing chimney is set a few inches out from the plan to clear the brick as measured."
+    ],
+    "remove": {"items": ["lamp_west_1", "west_step"], "fences": ["fence_wg", "gate_w"]},
+    "patch": {"walls": {"ext_w": {"byOut": [[12.86, 21.2, "wallHall"], [28.05, 29.7, "wallHall"]]}}, "roofs": {"main": {"vent": null}}},
+    "cut": {"ext_w": [[17.14, 20.13]]},
+    "add": {
+      "walls": [
+        {"id": "x_w", "axis": "y", "at": -29.74, "span": [12.09, 30.3], "t": 0.48, "faces": {"w": "siding", "e": "wallMaster"}, "openings": [{"id": "x_win_w", "type": "window", "span": [18.3, 24.2], "sill": 3.6, "head": 6.6}], "z0": -0.7, "top": 9.5, "conf": "sketch"},
+        {"id": "x_n", "axis": "x", "at": 30.0, "span": [-29.9, 0], "t": 0.6, "faces": {"n": "siding", "s": "wallMaster"}, "by": [[-30, -14.75, "wallMaster"], [-14.75, 0, "wallHall"]], "openings": [{"id": "x_slider", "type": "slider", "span": [-25.2, -19.1], "sill": 0, "head": 6.67}], "z0": -0.7, "top": 9.5, "conf": "sketch"},
+        {"id": "x_bed_s", "axis": "x", "at": 12.38, "span": [-29.9, -14.6], "t": 0.58, "faces": {"s": "siding", "n": "wallMaster"}, "openings": [{"id": "x_win_s", "type": "window", "span": [-25.46, -19.45], "sill": 3.6, "head": 6.6}], "z0": -0.7, "top": 9.5, "conf": "sketch"},
+        {"id": "x_bath_w", "axis": "y", "at": -14.755, "span": [6.44, 12.67], "t": 0.59, "faces": {"w": "siding", "e": "wallBath"}, "cutEnds": [false, true], "openings": [], "z0": -0.7, "top": 9.5, "conf": "sketch"},
+        {"id": "x_part_s", "axis": "y", "at": -14.755, "span": [12.45, 18.36], "t": 0.59, "faces": {"w": "wallMaster", "e": "wallBath"}, "openings": [], "conf": "sketch"},
+        {"id": "x_part_n", "axis": "y", "at": -14.755, "span": [21.89, 29.7], "t": 0.59, "faces": {"w": "wallMaster", "e": "wallHall"}, "openings": [], "conf": "sketch"},
+        {"id": "x_bath_s", "axis": "x", "at": 6.715, "span": [-14.95, -8.3], "t": 0.55, "faces": {"s": "siding", "n": "wallBath"}, "openings": [{"id": "x_win_bath", "type": "window", "span": [-13.3, -10.3], "sill": 4.5, "head": 6.5, "frosted": true}], "z0": -0.7, "top": 9.5, "conf": "sketch"},
+        {"id": "x_bath_e", "axis": "y", "at": -8.415, "span": [6.44, 12.86], "t": 0.43, "faces": {"w": "wallBath", "e": "siding"}, "cutEnds": [false, true], "openings": [], "z0": -0.7, "top": 9.5, "conf": "sketch"},
+        {"id": "x_coat_w", "axis": "y", "at": -8.415, "span": [12.86, 18.36], "t": 0.43, "faces": {"w": "wallBath", "e": "wallHall"}, "openings": [], "conf": "sketch"},
+        {"id": "x_bath_n", "axis": "x", "at": 18.14, "span": [-15.05, -5.57], "t": 0.44, "faces": {"s": "wallBath", "n": "wallHall"}, "by": [[-15.05, -8.4, "wallBath"], [-8.4, -5.57, "wallHall"]], "openings": [{"id": "x_door_bath", "type": "door", "span": [-14.06, -11.58], "sill": 0, "head": 6.67, "leaf": {"color": "doorWhite", "hinge": "lo", "swing": "s", "angle": 88}}], "conf": "sketch"},
+        {"id": "x_coat_e", "axis": "y", "at": -5.785, "span": [12.86, 18.36], "t": 0.43, "faces": {"w": "wallHall", "e": "wallHall"}, "openings": [{"id": "x_closet_coat", "type": "bifold", "span": [13.4, 17.4], "sill": 0, "head": 6.67, "panels": 4}], "conf": "sketch"},
+        {"id": "x_entry_s", "axis": "x", "at": 12.66, "span": [-8.2, 0], "t": 0.4, "faces": {"s": "siding", "n": "wallHall"}, "openings": [{"id": "x_door_entry", "type": "door", "span": [-3.6, -0.55], "sill": 0, "head": 6.67, "leaf": {"color": "greigeDoor", "ext": "doorMaroon", "hinge": "hi", "swing": "n", "angle": 0}}], "z0": -0.7, "top": 9.5, "conf": "sketch"},
+        {"id": "x_closet_s", "axis": "x", "at": 22.11, "span": [-14.46, -2.1], "t": 0.44, "faces": {"s": "wallHall", "n": "wallHall"}, "openings": [{"id": "x_door_closet", "type": "door", "span": [-13.99, -11.44], "sill": 0, "head": 6.67, "leaf": {"color": "doorWhite", "hinge": "lo", "swing": "n", "angle": 88}}], "conf": "sketch"},
+        {"id": "x_flue_w", "axis": "y", "at": -2.3, "span": [21.05, 28.2], "t": 0.4, "faces": {"w": "wallHall", "e": "wallHall"}, "openings": [], "conf": "sketch"},
+        {"id": "x_flue_s", "axis": "x", "at": 21.2, "span": [-2.5, 0], "t": 0.3, "faces": {"s": "wallHall", "n": "wallHall"}, "openings": [], "conf": "sketch"},
+        {"id": "x_flue_n", "axis": "x", "at": 28.05, "span": [-2.5, 0], "t": 0.3, "faces": {"s": "wallHall", "n": "wallHall"}, "openings": [], "conf": "sketch"},
+        {"id": "x_hall_arch", "axis": "y", "at": -9.1, "span": [18.36, 21.89], "t": 0.4, "faces": {"w": "wallHall", "e": "wallHall"}, "openings": [{"id": "x_open_hall", "type": "opening", "lined": true, "span": [18.7, 21.55], "sill": 0, "head": 6.67}], "conf": "sketch"}
+      ],
+      "rooms": [
+        {"id": "x_bed", "name": "New bedroom", "rect": [-29.5, 12.67, -15.05, 29.7], "ceiling": "vault", "spawn": {"pos": [-16.6, 14.6], "facing": 305}, "conf": "sketch", "dims": "14′6″ × 17′0″ (plan)"},
+        {"id": "x_hall", "name": "New hallway and entry", "rect": [-14.46, 18.36, -5.57, 21.89], "rects": [[-5.57, 12.86, 0, 21.05]], "spawn": {"pos": [-2.0, 18.9], "facing": 272}, "conf": "sketch"},
+        {"id": "x_closet", "name": "New walk-in closet", "rect": [-14.46, 22.33, -2.5, 29.7], "rects": [[-2.5, 28.2, 0, 29.7]], "spawn": {"pos": [-13.4, 25.6], "facing": 88}, "conf": "sketch", "dims": "11′9″ × 7′0″ (plan)"},
+        {"id": "x_bath", "name": "New bath", "rect": [-14.46, 6.99, -8.63, 17.92], "spawn": {"pos": [-12.6, 16.9], "facing": 160}, "conf": "sketch"}
+      ],
+      "floors": [
+        {"id": "x_floor_bed", "rect": [-29.7, 12.4, -14.75, 30], "mat": "floorLVP", "z": 1.25, "ceiling": true},
+        {"id": "x_floor_bath", "rect": [-14.75, 6.7, -8.42, 18.14], "mat": "floorTile", "z": 1.25, "ceiling": true},
+        {"id": "x_floor_hall", "rect": [-14.75, 18.14, 0.3, 30], "mat": "floorLVP", "z": 1.25, "ceiling": true},
+        {"id": "x_floor_entry", "rect": [-8.42, 12.66, 0.3, 18.14], "mat": "floorLVP", "z": 1.25, "ceiling": true}
+      ],
+      "roofs": [
+        {"id": "x_roof_link", "x": [-15.05, 0], "y": [6.4, 30.3], "ridgeY": 18.35, "eaveZ": [9.5, 9.5], "pitch": 0.337, "overhang": {"s": 1.5, "n": 1.5, "w": 0, "e": 0}, "thickness": 0.36, "gables": ["w"], "conf": "estimate"},
+        {"id": "x_roof_bed", "x": [-30, -15.05], "y": [12.09, 30.3], "ridgeY": 21.2, "eaveZ": [9.5, 9.5], "pitch": 0.337, "overhang": {"s": 1.5, "n": 1.5, "w": 1.5, "e": 0}, "thickness": 0.36, "gables": ["w"], "conf": "estimate"}
+      ],
+      "items": [
+        {"id": "x_bed_queen", "type": "ironBed", "pos": [-26.0, 21.27], "facing": 90, "size": [5, 6.7], "style": "tan", "room": "x_bed"},
+        {"id": "x_night_s", "type": "nightstand", "pos": [-28.75, 17.7], "facing": 90, "size": [1.6, 1.3], "lamp": "white", "room": "x_bed"},
+        {"id": "x_night_n", "type": "nightstand", "pos": [-28.75, 24.85], "facing": 90, "size": [1.6, 1.3], "lamp": "white", "room": "x_bed"},
+        {"id": "x_dresser", "type": "dresser", "pos": [-22.45, 13.6], "facing": 0, "size": [4.8, 1.7, 3.0], "room": "x_bed"},
+        {"id": "x_rug_bed", "type": "rug", "pos": [-23.6, 21.3], "facing": 90, "size": [8.6, 5.6], "style": "faded", "layer": "decor", "room": "x_bed"},
+        {"id": "x_fan", "type": "ceilingFan", "pos": [-21.6, 21.2], "facing": 20, "ceiling": true, "blades": 5, "color": "#2a2624", "body": "#26221f", "light": true, "room": "x_bed"},
+        {"id": "x_art_bed", "type": "frame", "pos": [-15.07, 15.6], "facing": 270, "size": [2.7, 2.2], "z": 4.0, "art": "lake", "frame": "#6a5222", "layer": "decor", "room": "x_bed"},
+        {"id": "x_vanity", "type": "vanity", "pos": [-9.58, 15.4], "facing": 270, "size": [4.9, 1.85], "room": "x_bath"},
+        {"id": "x_mirror", "type": "frame", "pos": [-8.65, 15.4], "facing": 270, "size": [3.4, 2.3], "z": 4.0, "art": "mirror", "frame": "#9a9c9e", "room": "x_bath"},
+        {"id": "x_light_vanity", "type": "barLight", "pos": [-8.67, 15.4], "facing": 270, "size": [3.4], "z": 6.7, "light": true, "room": "x_bath"},
+        {"id": "x_toilet", "type": "toilet", "pos": [-9.73, 11.5], "facing": 270, "room": "x_bath"},
+        {"id": "x_shower", "type": "tileShower", "pos": [-11.545, 8.47], "facing": 0, "size": [5.8, 2.95], "window": [0.255, 3.0, 4.5, 6.5], "room": "x_bath"},
+        {"id": "x_mat_bath", "type": "rug", "pos": [-11.8, 11.4], "facing": 180, "size": [2.6, 1.7], "style": "grey", "layer": "decor", "room": "x_bath"},
+        {"id": "x_light_bath", "type": "flushLight", "pos": [-11.9, 12.6], "facing": 180, "ceiling": true, "light": true, "room": "x_bath"},
+        {"id": "x_rod_n", "type": "closetRod", "pos": [-8.5, 28.75], "facing": 180, "size": [11.4, 1.8], "room": "x_closet"},
+        {"id": "x_rod_s", "type": "closetRod", "pos": [-6.7, 23.25], "facing": 0, "size": [7.6, 1.8], "room": "x_closet"},
+        {"id": "x_light_closet", "type": "flushLight", "pos": [-8.4, 26.0], "facing": 180, "ceiling": true, "light": true, "room": "x_closet"},
+        {"id": "x_light_hall", "type": "flushLight", "pos": [-11.9, 20.1], "facing": 180, "ceiling": true, "light": true, "room": "x_hall"},
+        {"id": "x_light_entry", "type": "flushLight", "pos": [-2.8, 17.0], "facing": 180, "ceiling": true, "light": true, "room": "x_hall"},
+        {"id": "x_rug_hall", "type": "rug", "pos": [-7.6, 20.1], "facing": 270, "size": [7.4, 2.4], "style": "runnerRed", "layer": "decor", "room": "x_hall"},
+        {"id": "x_mat_entry", "type": "rug", "pos": [-2.05, 14.2], "facing": 180, "size": [3.0, 1.8], "style": "grey", "layer": "decor", "room": "x_hall"},
+        {"id": "x_soffit", "type": "entrySoffit", "pos": [-4.1, 9.38], "facing": 180, "size": [8.2, 6.1], "ceiling": true, "floorZ": 1.25, "room": null, "layer": "site"},
+        {"id": "x_post_e", "type": "post", "pos": [-0.45, 6.62], "facing": 180, "color": "trim", "h": 7.9, "z": 1.32, "floorZ": 0, "room": null, "layer": "site"},
+        {"id": "x_lamp_entry", "type": "barnLight", "pos": [-4.6, 12.44], "facing": 180, "floorZ": 1.25, "z": 6.5, "room": null, "layer": "site"}
+      ],
+      "decks": [
+        {"id": "x_entry_slab", "rect": [-8.2, 6.4, 0, 12.46], "z": 0.95, "mat": "concrete", "steps": [-6.5, 5.2, -0.8, 6.4], "stepsTo": "s", "stepCount": 1},
+        {"id": "x_landing", "rect": [-25.7, 30.3, -18.6, 33.8], "z": 1.2, "steps": [-25.7, 33.8, -18.6, 35.8], "stepsTo": "n", "stepCount": 2}
+      ],
+      "fences": [
+        {"id": "x_fence", "points": [[-14.6, 30.4], [-14.6, 31.7]], "h": 3.7}
+      ],
+      "views": [
+        {"id": "x_view", "name": "Western extension", "position": [-58, -16, 19], "target": [-13, 18, 4]},
+        {"id": "west", "name": "West end", "position": [-66, 6, 9], "target": [-30, 20.5, 5.5]}
+      ]
+    }
+  },
+  {
+    "id": "extension-windows",
+    "name": "Windows beside the bedroom slider",
+    "summary": "Two 3′ × 5′ windows. The plan asks this as an open question.",
+    "group": "extension",
+    "needs": ["extension"],
+    "assumptions": [
+      "Sill height is assumed so that the window heads line up with the slider."
+    ],
+    "patch": {"walls": {"x_n": {"openings": {"x_flank_w": {"type": "window", "span": [-28.7, -25.7], "sill": 1.6, "head": 6.6, "fixed": true}, "x_flank_e": {"type": "window", "span": [-18.4, -15.5], "sill": 1.6, "head": 6.6, "fixed": true}}}}}
+  },
+  {
+    "id": "extension-deck",
+    "name": "Deck off the new bedroom",
+    "summary": "14′ × 8′. The plan asks how big it should be.",
+    "group": "extension",
+    "needs": ["extension"],
+    "assumptions": [
+      "Deck size, height and steps are assumed."
+    ],
+    "remove": {"decks": ["x_landing"]},
+    "add": {
+      "decks": [
+        {"id": "x_deck", "rect": [-29.5, 30.3, -15.3, 38.3], "z": 1.2, "steps": [-24.5, 38.3, -19.8, 40.5], "stepsTo": "n", "stepCount": 2}
+      ]
+    }
+  }
+]

@@ -155,11 +155,13 @@ export class Batch {
   }
 
   /** Slab over a plan polygon (counter-clockwise [x, y]) whose underside follows z(x, y). */
-  slab(poly, z, thick, { top, bottom, side }) {
-    const tris = THREE.ShapeUtils.triangulateShape(poly.map((p) => new THREE.Vector2(...p)), []);
-    const at = (i, dz) => [poly[i][0], poly[i][1], z(...poly[i]) + dz];
+  slab(poly, z, thick, { top, bottom, side, holeSide }, holes = []) {
+    const v2 = (q) => q.map((p) => new THREE.Vector2(...p));
+    const tris = THREE.ShapeUtils.triangulateShape(v2(poly), holes.map(v2));
+    const pts = [...poly, ...holes.flat()];
+    const at = (i, dz) => [pts[i][0], pts[i][1], z(...pts[i]) + dz];
     for (const [a, b, c] of tris) {
-      const ccw = (poly[b][0] - poly[a][0]) * (poly[c][1] - poly[a][1]) - (poly[b][1] - poly[a][1]) * (poly[c][0] - poly[a][0]) > 0;
+      const ccw = (pts[b][0] - pts[a][0]) * (pts[c][1] - pts[a][1]) - (pts[b][1] - pts[a][1]) * (pts[c][0] - pts[a][0]) > 0;
       const [i, j, k] = ccw ? [a, b, c] : [a, c, b];
       if (top) this.tri(top, at(i, thick), at(j, thick), at(k, thick));
       if (bottom) this.tri(bottom, at(i, 0), at(k, 0), at(j, 0));
@@ -167,6 +169,15 @@ export class Batch {
     if (side) for (let i = 0; i < poly.length; i++) {
       const j = (i + 1) % poly.length;
       this.quad(side, at(i, 0), at(j, 0), at(j, thick), at(i, thick));
+    }
+    // Holes run clockwise, so their sides face inwards.
+    let first = poly.length;
+    for (const h of holes) {
+      if (holeSide) h.forEach((_, i) => {
+        const [p, q] = [first + i, first + ((i + 1) % h.length)];
+        this.quad(holeSide, at(p, 0), at(q, 0), at(q, thick), at(p, thick));
+      });
+      first += h.length;
     }
   }
 
