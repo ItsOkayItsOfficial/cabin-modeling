@@ -49,6 +49,7 @@ export class CabinViewer {
     this.comparing = false; // true while today's cabin is shown instead of the design
     this.stash = null; // the side of the comparison that is not on screen; today's cabin stays valid as options change
     this.light = { season: 'photo', hour: 15 };
+    this.surfaces = 'light'; // or 'photo', 'loading', 'failed'; see setSurfaces
     this.listeners = new Set();
     this.mode = 'orbit';
     this.roofOn = true;
@@ -260,6 +261,38 @@ export class CabinViewer {
   /** Christmas decorations go away with the season. */
   shown(r) {
     return this.layers[r.layer] !== false && (this.season.christmas || !CHRISTMAS.has(r.item.type));
+  }
+
+  /**
+   * Chooses between the drawn textures (`light`) and photo textures (`photo`). The drawn ones stay on screen until every
+   * photo is ready, and for good if any fails. Resolves to whether the wanted look is showing.
+   */
+  async setSurfaces(want) {
+    const state = (s) => { this.surfaces = s; this.emit('surfaces', s); };
+    this.wantPhoto = want === 'photo';
+    if (this.wantPhoto) {
+      if (!this.mats.photo.sets) state('loading');
+      try {
+        await this.mats.photo.load();
+      } catch (err) {
+        console.warn('Photo textures could not be loaded.', err);
+        if (this.wantPhoto) state('failed');
+        return false;
+      }
+      if (!this.wantPhoto) return false;
+      // One upload per frame, so that moving around stays smooth meanwhile.
+      const maps = this.mats.photoMaterials.flatMap((m) => { const p = this.mats.photo.mapsFor(m.userData); return [p.map, p.normalMap]; });
+      for (const t of new Set(maps)) {
+        await new Promise((next) => setTimeout(next, 16));
+        if (!this.wantPhoto) return false;
+        this.renderer.initTexture(t);
+      }
+    }
+    this.mats.setPhoto(this.wantPhoto);
+    if (this.highlight) this.rebuild(); // tinted copies were made from the other look
+    this.refreshShadows();
+    state(this.wantPhoto ? 'photo' : 'light');
+    return true;
   }
 
   // ---------- sun and season ----------

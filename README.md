@@ -84,6 +84,10 @@ A design is a short JSON file that an AI or a script can write: see [docs/DESIGN
 
 **As photographed** is the look of the photos, not a calculated sun. The other seasons place the sun for the date, clock time and about 40° N. It is approximate: north comes from the floor-plan sketch, the horizon is flat, hills are ignored and clock time can be off by about 15 minutes. The model's trees are partly representative, so treat tree shade as an impression. Only winter has snow; the Snow switch overrides that.
 
+## Light and photo surfaces (trial)
+
+**Sun & layers → Surfaces** switches between the drawn look (Light) and photographs of similar materials on floors, walls, white ceilings, siding, shingles, the fireplace, the driveway and the ground (Photo). On the web, Photo loads after the app has opened, from the `textures` folder next to the page, so publish `share/textures/` along with the HTML file. The small file opened from disk stays Light. `npm run build` also makes `dist/3-e-ponderosa-drive-detailed.html` (about 5 MB), which has the photos inside and works offline. Sources and licenses: [docs/TEXTURES.md](docs/TEXTURES.md).
+
 ## Work on it
 
 Requires Node 20 or later.

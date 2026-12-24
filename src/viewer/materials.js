@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as TX from './textures.js';
+import { PhotoTextures } from './photo.js';
 
 const S = (o) => new THREE.MeshStandardMaterial(o);
 
@@ -10,6 +11,8 @@ export class Materials {
     this.cache = new Map();
     this.finish = {};
     this.snow = true;
+    this.photo = new PhotoTextures();
+    this.photoOn = false;
   }
 
   /**
@@ -69,8 +72,23 @@ export class Materials {
     if (key?.isMaterial) return key;
     const f = this.finishFor(key);
     const id = f ? `${key}:${JSON.stringify(f)}` : key;
-    if (!this.cache.has(id)) this.cache.set(id, f ? this.makeFinish(key, f) : this.make(key));
+    if (!this.cache.has(id)) {
+      const m = f ? this.makeFinish(key, f) : this.make(key);
+      Object.assign(m.userData, { surface: key, kind: f?.kind });
+      if (this.photoOn) this.photo.apply(m, true);
+      this.cache.set(id, m);
+    }
     return this.cache.get(id);
+  }
+
+  /** Materials that a photo texture can replace, once those are loaded. */
+  get photoMaterials() {
+    return [...this.cache.values()].filter((m) => m.isMaterial && m.userData.surface && this.photo.mapsFor(m.userData));
+  }
+
+  setPhoto(on) {
+    this.photoOn = on;
+    for (const m of this.photoMaterials) this.photo.apply(m, on);
   }
 
   make(key) {
@@ -177,7 +195,11 @@ export class Materials {
   /** Tints leaves and ground cover. Without a season they keep their own colours. */
   setSeason(tint = {}) {
     const own = { ground: ['terrainDry', '#ffffff'], aspen: ['leafAspen', '#7f9440'], shrub: ['leafShrub', '#5f6d47'], grass: ['grassTuft', '#a08d58'], brush: ['brush', '#ffffff'] };
-    for (const [k, [mat, color]] of Object.entries(own)) this.get(mat).color.set(tint[k] ?? color);
+    for (const [k, [mat, color]] of Object.entries(own)) {
+      const m = this.get(mat);
+      m.color.set(tint[k] ?? color);
+      if (m.userData.gain) m.color.multiply(new THREE.Color(...m.userData.gain));
+    }
   }
 
   setSnow(on) {

@@ -1,0 +1,160 @@
+{
+  "about": "Photo textures for the trial. All are CC0. `feet` is the real size of one repeat, `surfaces` the materials it is used for, `mean` the average linear colour, written by scripts/textures.mjs. `finishes` lists the kinds of Remodel finish it can also show, besides plain colours.",
+  "textures": {
+    "floor": {
+      "id": "laminate_floor_02",
+      "from": "polyhaven",
+      "feet": [
+        5.58,
+        5.58
+      ],
+      "surfaces": [
+        "floorLVP"
+      ],
+      "finishes": [
+        "boards"
+      ],
+      "bump": 0.8,
+      "ao": 60,
+      "mean": [
+        0.3857,
+        0.2164,
+        0.0928
+      ],
+      "contrast": 32
+    },
+    "brick": {
+      "id": "brick_wall_001",
+      "from": "polyhaven",
+      "feet": [
+        3.27,
+        3.27
+      ],
+      "surfaces": [
+        "brickInt"
+      ],
+      "bump": 1.2,
+      "ao": 35,
+      "mean": [
+        0.1316,
+        0.0722,
+        0.0481
+      ]
+    },
+    "plaster": {
+      "id": "plastered_wall",
+      "contrast": -55,
+      "from": "polyhaven",
+      "feet": [
+        6.56,
+        6.56
+      ],
+      "surfaces": [
+        "ceiling",
+        "wall*"
+      ],
+      "bump": 0.22,
+      "mean": [
+        0.3039,
+        0.2867,
+        0.2642
+      ]
+    },
+    "siding": {
+      "id": "wood_planks_grey",
+      "from": "polyhaven",
+      "feet": [
+        5,
+        5
+      ],
+      "surfaces": [
+        "siding"
+      ],
+      "bump": 1,
+      "ao": 70,
+      "mean": [
+        0.2706,
+        0.2708,
+        0.2659
+      ],
+      "flatten": true,
+      "grooves": 5
+    },
+    "shingles": {
+      "id": "RoofingTiles003",
+      "from": "ambientcg",
+      "feet": [
+        7.5,
+        6.25
+      ],
+      "surfaces": [
+        "roof"
+      ],
+      "bump": 0.5,
+      "mean": [
+        0.0712,
+        0.0747,
+        0.0709
+      ],
+      "contrast": -30,
+      "finishes": [
+        "shingles"
+      ]
+    },
+    "snow": {
+      "id": "Snow010A",
+      "from": "ambientcg",
+      "feet": [
+        9,
+        9
+      ],
+      "surfaces": [
+        "terrain",
+        "snowTop"
+      ],
+      "bump": 0.9,
+      "flatten": true,
+      "mean": [
+        0.3155,
+        0.3171,
+        0.3177
+      ]
+    },
+    "ground": {
+      "id": "Ground073",
+      "from": "ambientcg",
+      "feet": [
+        6.56,
+        6.56
+      ],
+      "surfaces": [
+        "terrainDry"
+      ],
+      "bump": 1,
+      "flatten": true,
+      "mean": [
+        0.2634,
+        0.2613,
+        0.253
+      ]
+    },
+    "asphalt": {
+      "id": "asphalt_02",
+      "from": "polyhaven",
+      "feet": [
+        9.84,
+        9.84
+      ],
+      "surfaces": [
+        "asphalt"
+      ],
+      "bump": 1,
+      "ao": 60,
+      "mean": [
+        0.0776,
+        0.0769,
+        0.0683
+      ]
+    }
+  }
+}

@@ -3,7 +3,8 @@ import baseline from '../model/baseline.json';
 import { CabinViewer } from './viewer/viewer.js';
 import { ceilingOptions } from './viewer/options.js';
 import { DesignStore } from './store.js';
-import { mountUI } from './ui.js';
+import { mountUI, SURFACES_KEY } from './ui.js';
+import { PhotoTextures } from './viewer/photo.js';
 
 // Each JSON file in model/variants/ holds one remodel option or a list of them, all overlays on the baseline.
 const variantModules = import.meta.glob('../model/variants/*.json', { eager: true, import: 'default' });
@@ -20,6 +21,10 @@ try {
   window.cabin = viewer; // handy for console experiments and automated checks
   await ui.begin();
   requestAnimationFrame(() => document.getElementById('loading').classList.add('done'));
+  // Photo textures come after the app is open and drawing, never before.
+  let chosen = null;
+  try { chosen = storage?.getItem(SURFACES_KEY); } catch { /* use the default */ }
+  if (PhotoTextures.available && (chosen ?? (navigator.connection?.saveData ? 'light' : 'photo')) === 'photo') setTimeout(() => viewer.setSurfaces('photo'), 600);
 } catch (err) {
   console.error(err);
   const msg = document.getElementById('loading');

@@ -129,6 +129,7 @@ body.walking #view { cursor: crosshair; }
   scrollbar-width: none;
 }
 .toolbar::-webkit-scrollbar { display: none; }
+.seg.surfaces button { flex: 1; justify-content: center; }
 .seg { display: flex; gap: 2px; padding: 2px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
 
 button {

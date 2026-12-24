@@ -3,8 +3,10 @@ import { roomAt } from './viewer/model.js';
 import { mountRemodel } from './remodel.js';
 import { mountDesigns, countOf } from './designs.js';
 import { mountEdit } from './edit.js';
+import { PhotoTextures } from './viewer/photo.js';
 import { LATITUDE, SEASONS } from './viewer/sun.js';
 
+export const SURFACES_KEY = 'cabin:surfaces';
 const CONF_COLORS = { sketch: '#6fb3a0', photo: '#e9b872', estimate: '#d98a8a' };
 
 export function el(tag, props = {}, ...kids) {
@@ -170,8 +172,39 @@ export function mountUI(viewer, store) {
     ];
   };
 
+  const SURFACE_NOTES = {
+    light: 'Drawn textures. Quick to load and easy on older devices.',
+    photo: 'Real photographs of similar materials on floors, siding, shingles, fireplace, painted walls and ceilings, and the ground. Colours are matched to the cabin; the exact grain and bricks are not the real ones.',
+    loading: 'Loading the photo textures. You can keep moving around.',
+    failed: 'The photo textures could not be loaded, so the light look stays. Choose Photo to try again.'
+  };
+  const syncSurfaces = () => {
+    if (!$('surf-light')) return;
+    const s = viewer.surfaces;
+    $('surf-light').setAttribute('aria-pressed', String(s === 'light' || s === 'failed'));
+    $('surf-photo').setAttribute('aria-pressed', String(s === 'photo' || s === 'loading'));
+    $('surf-photo').disabled = !PhotoTextures.available;
+    $('surf-note').textContent = PhotoTextures.available ? SURFACE_NOTES[s] : 'Photo textures need the web version or the larger, detailed file. This copy was opened from disk and shows the light look.';
+  };
+  const chooseSurfaces = async (want) => {
+    try { localStorage.setItem(SURFACES_KEY, want); } catch { /* the choice lasts until the page closes */ }
+    const ok = await viewer.setSurfaces(want);
+    if (ok) announce(want === 'photo' ? 'Photo textures on' : 'Light textures on');
+    else if (viewer.surfaces === 'failed') announce('Photo textures could not be loaded');
+  };
+  const surfaceControls = () => {
+    queueMicrotask(syncSurfaces);
+    return [
+      el('h2', { class: 'next', text: 'Surfaces' }),
+      el('div', { class: 'seg surfaces', role: 'group', 'aria-label': 'Surface textures' },
+        el('button', { type: 'button', id: 'surf-light', text: 'Light', onclick: () => chooseSurfaces('light') }),
+        el('button', { type: 'button', id: 'surf-photo', text: 'Photo', onclick: () => chooseSurfaces('photo') })),
+      el('p', { class: 'fine', id: 'surf-note' })
+    ];
+  };
+
   const layersContent = () => {
-    const out = [el('div', { class: 'head' }, el('h2', { text: 'Sun & layers' }), el('button', { type: 'button', 'aria-label': 'Close panel', text: '✕', onclick: () => closePanel() })), ...sunControls(), el('h2', { class: 'next', text: 'Layers' })];
+    const out = [el('div', { class: 'head' }, el('h2', { text: 'Sun & layers' }), el('button', { type: 'button', 'aria-label': 'Close panel', text: '✕', onclick: () => closePanel() })), ...sunControls(), ...surfaceControls(), el('h2', { class: 'next', text: 'Layers' })];
     for (const [key, name, sub] of LAYER_DEFS) {
       const id = `layer-${key}`;
       const input = el('input', { type: 'checkbox', id, onchange: (e) => viewer.setLayer(key, e.target.checked) });
@@ -312,6 +345,7 @@ export function mountUI(viewer, store) {
   };
 
   viewer.on((type) => {
+    if (type === 'surfaces') syncSurfaces();
     if (type === 'rebuilt' || type === 'compare' || type === 'mode' || type === 'room') syncCompare();
     if (type === 'compare') syncRoom();
     if (type === 'mode') { syncMode(); syncRoom(); }
