@@ -50,6 +50,7 @@ New sizes, materials and plants are assumptions, listed in each section of the p
 - **Resize** a door or window by the grips on its edges, or type its width and heights. **Face it** turns the camera to the wall, which also gives grips for the top and sill.
 - **Add** a window or door to any wall: select the wall, then **+ Add a window or door to this wall**. There are 6 window styles and 12 kinds of door and opening, most in several colours. Barn, pocket, folding and open styles are for inside walls.
 - **Remove** any inside wall, door, window or picture with the Remove button or `Delete`. A removed window or door is closed up with matching wall inside and out. A wall takes its doors and fixtures with it, and the panel lists them.
+- **Make an inside wall longer or shorter** by the bars at its ends, or pick an end and type a length. It stops at doors and windows in it, and at the next wall, and the panel says what stops it. The cut end is finished to match and follows a sloped ceiling.
 - **Inside walls move**, with everything joined to them. Many can only move a few inches because closets and doors are close by; the panel gives the limit and what sets it. Moving or removing the neighbour makes room.
 - **Outside walls and the roof stay**, because the rest of the house is drawn to fit them. The short walls around the chimney stay too.
 - **Remodel options keep your edits.** If an option removes something you edited, the panel says so, and the edit returns when the option is off.
@@ -103,10 +104,10 @@ npm run build    # rebuilds share/3-e-ponderosa-drive.html
 |---|---|
 | `model/baseline.json` | The property: walls, openings, roofs, rooms, items, site, colours. No code. |
 | `model/variants/` | Remodel options, as overlays on the baseline. |
-| `model/designs/` | Three sample designs. |
+| `model/designs/` | Four sample designs. |
 | `src/design.js`, `src/viewer/edits.js` | The design format, and how edits change the model. Used by the app, the tests and `check-design`. |
 | `src/viewer/catalog.js`, `src/viewer/items.js`, `src/viewer/extras.js` | The catalog, how items are placed, and how the new ones are drawn. |
-| `src/viewer/openings.js`, `src/viewer/openwalls.js` | Window and door styles, and how walls and openings are removed and added. |
+| `src/viewer/openings.js`, `src/viewer/openwalls.js`, `src/viewer/wallends.js` | Window and door styles, how walls and openings are removed and added, and how walls change length. |
 | `src/edit.js`, `src/edit-openings.js`, `src/edit-items.js`, `src/designs.js`, `src/store.js`, `src/share.js` | Edit mode, the Designs panel, saving, links and files. |
 | `src/viewer/` | Turns model data into geometry; camera, walking and lighting. |
 | `src/ui.js`, `src/remodel.js` | Toolbar and panels. |

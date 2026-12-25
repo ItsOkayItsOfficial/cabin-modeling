@@ -4,9 +4,10 @@ import { el } from './ui.js';
 import { ENGINEER_NOTE } from './remodel.js';
 import { Marks, boxCorners } from './marks.js';
 import { FT, toV3 } from './viewer/units.js';
-import { editCount, wallReach } from './design.js';
-import { findOpening, fitHeight, fitSpan, compass, isExterior, listParts, openingDistances, openingLimits, wallDistances, wallPieces } from './viewer/edits.js';
+import { editCount, endReach, wallReach } from './design.js';
+import { atEnd, findOpening, fitHeight, fitSpan, compass, isExterior, listParts, openingDistances, openingLimits, wallDistances, wallPieces } from './viewer/edits.js';
 import { formatFt, parseFt } from './viewer/length.js';
+import { endName, endPiece, settleEnd } from './viewer/wallends.js';
 import { catalogEntry, itemRules } from './viewer/catalog.js';
 import { styleOf } from './viewer/openings.js';
 import { itemDistances, listItems } from './viewer/items.js';
@@ -30,7 +31,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   let on = false;
   let selected = null; // {kind, id}
   let hover = null;
-  let live = null; // values being dragged or nudged: {move} or {span, sill, head}
+  let live = null; // values being dragged or nudged: {move, ends} for a wall, or {span, sill, head}
   let drag = null;
   let press = null;
   let nudge = 0;
@@ -41,6 +42,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   let above = true; // looking straight down, where heights cannot be dragged
   let clicked = null; // where on a wall the last click landed: {wall, along}
   let reach = null;
+  let endPick = null; // which end of a wall the length field moves: {id, e}
 
   const model = () => viewer.designed;
   const nameOf = (s) => parts[PLURAL[s.kind]].find((p) => p.id === s.id)?.name ?? s.id;
@@ -66,7 +68,10 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
   };
   const boxesOf = (s, change) => {
     if (s.kind === 'item') return [];
-    if (s.kind === 'wall') return wallPieces(model(), s.id).map((w) => wallBox(w, change?.shift ?? 0));
+    if (s.kind === 'wall') {
+      const tips = [0, 1].map((e) => endPiece(model(), s.id, e));
+      return wallPieces(model(), s.id).map((w) => wallBox(change?.ends ? { ...w, span: w.span.map((v, e) => (tips[e] === w ? change.ends[e] : v)) } : w, change?.shift ?? 0));
+    }
     const { wall, opening } = findOpening(model(), s.id);
     return [openingBox(wall, { ...opening, ...change })];
   };
@@ -80,7 +85,20 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   /** Where the selected part stands compared with the design before editing. */
   const movedBy = (id) => round(wallOf(id).at - (wallOf(id, viewer.plain)?.at ?? wallOf(id).at));
-  const wallShift = () => (live ? live.move - movedBy(selected.id) : 0);
+  const wallShift = () => (live?.move === undefined ? 0 : live.move - movedBy(selected.id));
+  /** Both ends of the selected wall, as drawn now. */
+  const endsNow = () => live?.ends ?? [0, 1].map((e) => endPiece(model(), selected.id, e).span[e]);
+  const chosenEnd = () => (endPick?.id === selected.id ? endPick.e : 1);
+  const MAGNET = 0.3;
+  /** Puts one end where the rules allow. While dragging, it is drawn to the face of a wall it is passing. */
+  function endTo(e, v, { dir = 0, pull = false } = {}) {
+    const lim = reach.ends[e];
+    const face = pull && lim.gaps.map((g) => lim.s * g[1]).find((f) => Math.abs(f - v) < MAGNET);
+    const ends = [...endsNow()];
+    ends[e] = settleEnd(lim, typeof face === 'number' ? face : v, dir);
+    live = { ...live, ends };
+    endPick = { id: selected.id, e };
+  }
   const openingNow = () => ({ ...findOpening(model(), selected.id).opening, ...live });
   const alongOf = (w) => w.span[0] + (w.span[1] - w.span[0]) * 0.27;
 
@@ -104,11 +122,13 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     if (selected && selected.kind !== 'item' && exists(selected)) {
       const fixed = selected.kind === 'wall' && parts.walls.find((p) => p.id === selected.id).fixed;
       if (live) boxes.push(...boxesOf(selected).map((b) => ({ corners: boxCorners(b), class: 'mark was' })));
-      const change = selected.kind === 'wall' ? { shift: wallShift() } : live;
+      const change = selected.kind === 'wall' ? { shift: wallShift(), ends: live?.ends } : live;
       boxes.push(...boxesOf(selected, change).map((b) => ({ corners: boxCorners(b), class: fixed ? 'mark fixed' : 'mark on' })));
       if (selected.kind === 'wall' && !fixed) {
         const w = wallOf(selected.id);
         const along = alongOf(w);
+        const [a, b] = endsNow();
+        lines.push({ a: toV3(...xy(w, a, w.at + wallShift()), markZ(w)), b: toV3(...xy(w, b, w.at + wallShift()), markZ(w)), text: `${formatFt(b - a)} long`, off: 34 });
         for (const g of wallDistances(model(), selected.id, along, wallShift())) if (g && g.dist > 0.05) {
           lines.push({ a: toV3(...xy(w, along, g.from), markZ(w)), b: toV3(...xy(w, along, g.to), markZ(w)), text: formatFt(g.dist) });
         }
@@ -168,10 +188,17 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
         const w = wallOf(selected.id);
         if (!parts.walls.find((p) => p.id === selected.id).fixed) {
           const at = w.at + wallShift();
-          const c = (w.span[0] + w.span[1]) / 2;
+          const ends = endsNow();
+          const c = (ends[0] + ends[1]) / 2;
           grips.move.at = toV3(...xy(w, c, at), markZ(w));
           grips.move.axis = toV3(...xy(w, c, at + 1), markZ(w));
           list.push(grips.move);
+          for (const [e, g] of [grips.start, grips.end].entries()) {
+            g.at = toV3(...xy(w, ends[e], at), markZ(w));
+            g.axis = toV3(...xy(w, ends[e] + 1, at), markZ(w));
+            g.from = grips.move.at;
+            list.push(g);
+          }
         }
       } else {
         const { wall: w } = findOpening(model(), selected.id);
@@ -274,10 +301,11 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     const w = isWall ? wallOf(selected.id) : findOpening(model(), selected.id).wall;
     const origin = (point ?? grips[role].at).clone();
     const up = role === 'top' || role === 'sill';
-    const t0 = slide(e, w, isWall, origin, up);
+    const across = isWall && role === 'move';
+    const t0 = slide(e, w, across, origin, up);
     if (t0 === null) return;
     const o = isWall ? null : findOpening(model(), selected.id).opening;
-    drag = { id: e.pointerId, role, w, origin, t0, isWall, up, o, up0: o?.type === 'window' && role === 'move' && !steep() ? slide(e, w, false, origin, true) : null, move: isWall ? movedBy(selected.id) : 0, span: o?.span, limits: o && openingLimits(model(), selected.id) };
+    drag = { id: e.pointerId, role, w, origin, t0, isWall, across, up, o, ends: isWall && !reach.fixed ? endsNow() : null, x: e.clientX, y: e.clientY, up0: o?.type === 'window' && role === 'move' && !steep() ? slide(e, w, false, origin, true) : null, move: isWall ? movedBy(selected.id) : 0, span: o?.span, limits: o && openingLimits(model(), selected.id) };
     track();
   }
 
@@ -290,7 +318,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
 
   function onDrag(e) {
     if (e.pointerId !== drag?.id) return;
-    if (drag.move && !drag.isWall && selected.kind === 'item') {
+    if (selected.kind === 'item') {
       // A tap that wobbles is not a drag.
       if (!drag.going && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
       drag.going = true;
@@ -299,10 +327,14 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
       syncFields();
       return;
     }
-    const t = slide(e, drag.w, drag.isWall, drag.origin, drag.up);
+    const t = slide(e, drag.w, drag.across, drag.origin, drag.up);
     if (t === null) return;
     const d = t - drag.t0;
-    if (drag.isWall) live = { move: clamp(snap(drag.move + d), reach.lo.at, reach.hi.at) };
+    if (drag.isWall && !drag.across) {
+      if (!live && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+      const end = drag.role === 'start' ? 0 : 1;
+      endTo(end, drag.ends[end] + snap(d), { pull: true });
+    } else if (drag.isWall) live = { move: clamp(snap(drag.move + d), reach.lo.at, reach.hi.at) };
     else {
       const { span: [a, b], limits: lim, role } = drag;
       const { sill, head, type } = drag.o;
@@ -379,6 +411,28 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     else delete list[id];
     if (JSON.stringify(list[id]) === JSON.stringify(viewer.design.edits[kind][id])) { redraw(); syncFields(); return; }
     viewer.setDesign({ ...viewer.design, edits: { ...viewer.design.edits, [kind]: list } }, { label });
+  }
+
+  function commitWall(id, change) {
+    const list = { ...viewer.design.edits.walls };
+    const edit = { ...list[id] };
+    const put = (e, key, v) => { if (Math.abs(v) < 0.004) delete e[key]; else e[key] = round(v); };
+    if (change.move !== undefined) {
+      const by = change.move - movedBy(id);
+      put(edit, 'move', change.move);
+      // An end that was placed against this wall goes along with it.
+      const pieces = wallPieces(model(), id);
+      for (const [other, was] of Object.entries(list)) if (other !== id) for (const [e, key] of ['start', 'end'].entries()) {
+        const w = was[key] === undefined ? null : endPiece(model(), other, e);
+        if (!w || !atEnd(model(), w, e).some((q) => pieces.includes(q))) continue;
+        list[other] = { ...list[other] };
+        put(list[other], key, was[key] + by);
+      }
+    }
+    for (const [e, key] of ['start', 'end'].entries()) if (change.ends && Math.abs(change.ends[e] - endPiece(model(), id, e).span[e]) > 0.004) put(edit, key, change.ends[e] - reach.ends[e].from);
+    if (Object.keys(edit).length) list[id] = edit; else delete list[id];
+    if (JSON.stringify(list) === JSON.stringify(viewer.design.edits.walls)) { redraw(); syncFields(); return; }
+    viewer.setDesign({ ...viewer.design, edits: { ...viewer.design.edits, walls: list } }, { label: change.ends ? 'Change wall length' : 'Move wall' });
   }
 
   /** Sets several openings in one step. */
@@ -508,10 +562,10 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     const change = live;
     live = null;
     if (selected.kind === 'wall') {
-      const move = round(change.move);
-      commit('walls', selected.id, Math.abs(move) < 0.004 ? null : { move }, 'Move wall');
+      commitWall(selected.id, change);
       const w = wallOf(selected.id);
-      announce(wallDistances(model(), selected.id, alongOf(w)).filter(Boolean).map((g) => `${g.room} ${formatFt(g.dist)}`).join(', '));
+      if (change.ends) announce(`${nameOf(selected)}, ${formatFt(endsNow()[1] - endsNow()[0])} long`);
+      else announce(wallDistances(model(), selected.id, alongOf(w)).filter(Boolean).map((g) => `${g.room} ${formatFt(g.dist)}`).join(', '));
       return;
     }
     const now = { ...findOpening(model(), selected.id).opening, ...change };
@@ -541,7 +595,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     nudge = setTimeout(flush, 450);
   };
 
-  const wallTo = (move) => { live = { move: clamp(move, reach.lo.at, reach.hi.at) }; };
+  const wallTo = (move) => { live = { ...live, move: clamp(move, reach.lo.at, reach.hi.at) }; };
   function setField(key, value) {
     const lim = openingLimits(model(), selected.id);
     const { type, span, sill, head } = openingNow();
@@ -581,7 +635,19 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     if (!s) return;
     const [dx, dy] = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
     const along = Math.abs(dx) > Math.abs(dy) ? dir[0] * Math.sign(dx) : dir[1] * Math.sign(dy);
-    if (!along) return;
+    if (!along) {
+      if (!isWall) return;
+      // Along the wall, they push the end chosen in the panel.
+      const t = marks.segment(grips.end.at, grips.end.axis);
+      if (!t) return;
+      const [ex, ey] = [t[1][0] - t[0][0], t[1][1] - t[0][1]];
+      const way = Math.abs(ex) > Math.abs(ey) ? dir[0] * Math.sign(ex) : dir[1] * Math.sign(ey);
+      if (!way) return;
+      const end = chosenEnd();
+      endTo(end, endsNow()[end] + way * (e.shiftKey ? 6 : 1) * INCH, { dir: way });
+      later();
+      return;
+    }
     const step = along * (e.shiftKey ? 6 : 1) * INCH;
     if (isWall) wallTo((live?.move ?? movedBy(selected.id)) + step);
     else {
@@ -676,7 +742,15 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     reach = null;
     if (selected?.kind !== 'wall') return;
     const { fixed } = parts.walls.find((p) => p.id === selected.id);
-    reach = fixed ? { fixed } : wallReach(viewer.baseModel, viewer.variantDefs, viewer.design, selected.id);
+    if (fixed) { reach = { fixed }; return; }
+    const at = [viewer.baseModel, viewer.variantDefs, viewer.design, selected.id];
+    reach = { ...wallReach(...at), ends: [0, 1].map((e) => endReach(...at, e)) };
+    if (endPick?.id !== selected.id) {
+      // The end that stands free is the likely one to change, else the one with more room.
+      const free = [0, 1].map((e) => !atEnd(model(), endPiece(model(), selected.id, e), e).length);
+      const room = reach.ends.map((l) => l.outer - l.inner);
+      endPick = { id: selected.id, e: free[0] !== free[1] ? +free[1] : +(room[1] >= room[0]) };
+    }
   }
 
   // ---------- panel ----------
@@ -703,6 +777,36 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
     return el('div', { class: 'len' }, el('label', { for: id, text: label }), step(-1, '−'), input, step(1, '+'));
   }
 
+  /** The length of the selected inside wall, and which end gives. */
+  function lengthPart(w) {
+    const side = (e) => endName(w, e);
+    const pickers = [0, 1].map((e) => el('button', { type: 'button', text: `${cap(side(e))} end`, onclick: () => { endPick = { id: selected.id, e }; syncFields(); redraw(); } }));
+    const now = () => endsNow()[1] - endsNow()[0];
+    const text = el('p', { class: 'fine' });
+    fields.push(() => {
+      const e = chosenEnd();
+      pickers.forEach((b, i) => b.setAttribute('aria-pressed', String(i === e)));
+      const lim = reach.ends[e];
+      const at = lim.s * endsNow()[e];
+      const less = at - lim.inner;
+      const more = lim.outer - at;
+      const by = lim.s * (endsNow()[e] - lim.from);
+      const shift = Math.abs(by) < 0.004 ? '' : `${cap(side(e))} end ${formatFt(Math.abs(by))} ${by < 0 ? 'shorter' : 'longer'} than before. `;
+      text.textContent = `${shift}From this end the wall ${less > 0.02 ? `can be up to ${formatFt(less)} shorter, as far as ${lim.whyInner}` : `cannot be shorter: it is held by ${lim.whyInner}`}${/\.\s/.test(lim.whyInner) ? '. It ' : ', and '}${more > 0.02 ? `can be up to ${formatFt(more)} longer, as far as ${lim.whyOuter}` : `cannot be longer: it stops at ${lim.whyOuter}`}.`;
+    });
+    return [
+      el('p', { class: 'lead', text: 'Make longer or shorter' }),
+      el('div', { class: 'seg ends', role: 'group', 'aria-label': 'End that moves' }, ...pickers),
+      length('Length', now, (v) => {
+        const e = chosenEnd();
+        const d = v - now();
+        endTo(e, endsNow()[e] + (e ? d : -d), { dir: Math.abs(d) < 0.55 ? Math.sign(e ? d : -d) : 0 });
+      }),
+      text,
+      el('p', { class: 'fine', text: 'Drag the bars at its ends, or type a length.' })
+    ];
+  }
+
   function renderPart() {
     fields = [];
     const { body, picker } = refs;
@@ -718,7 +822,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
         el('p', { text: 'Tap something in the model, or pick it from the list. Then you can:' }),
         el('ul', { class: 'can' },
           el('li', {}, el('b', { text: 'Window or door' }), ': move it, make it wider or taller, change its style, or remove it.'),
-          el('li', {}, el('b', { text: 'Inside wall' }), ': move it, remove it, or add a window or door.'),
+          el('li', {}, el('b', { text: 'Inside wall' }), ': move it, make it longer or shorter, remove it, or add a window or door.'),
           el('li', {}, el('b', { text: 'Outside wall' }), ': add a window or door. The wall itself stays.'),
           el('li', {}, el('b', { text: 'Furniture, fixture or picture' }), ': remove it. Most furniture and pictures can be moved too.')));
       return;
@@ -764,7 +868,7 @@ export function mountEdit(viewer, store, announce, { stage, panel }) {
           const to = (lim, name) => (Math.abs(lim.at - m) < 0.02 ? `cannot go farther ${name}: ${lim.why || 'no space'}` : `${formatFt(Math.abs(lim.at - m))} more to the ${name}`);
           moved.textContent = `${Math.abs(m) < 0.004 ? 'Where it is today' : `Moved ${formatFt(Math.abs(m))} ${m > 0 ? more : less}`}. It ${[to(reach.lo, less), to(reach.hi, more)].map((t) => (t.startsWith('cannot') ? t : `can go ${t}`)).join(', and ')}.`;
         });
-        out.push(moved);
+        out.push(moved, ...lengthPart(w));
       }
       if (!wallPieces(model(), wallId)[0].id.startsWith('x_flue_')) out.push(line({ class: 'line add', text: '+ Add a window or door to this wall', onclick: () => { styling = { wall: wallId }; renderPart(); panel.scrollTop = 0; } }));
       if (!reach.fixed) acts.push(line({ text: 'Remove wall', onclick: remove }));

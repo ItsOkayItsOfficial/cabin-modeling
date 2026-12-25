@@ -7,6 +7,7 @@ import {
   isExterior, itemTitle, meeting, obstacles, openingLimits, overlap, setOpening, wallPieces
 } from './edits.js';
 import { riders, surfaceAt } from './items.js';
+import { endSide } from './wallends.js';
 import { openingRecord, styleOf } from './openings.js';
 import { formatFt } from './length.js';
 
@@ -37,43 +38,61 @@ export function closeOpening(model, id) {
   });
 }
 
+/** What hangs on `w` or is fixed to it along `span`, and cannot stay without that part of the wall. */
+export function fittings(model, w, span) {
+  const down = [];
+  const [n, u] = [N(w), U(w)];
+  for (const i of model.items) {
+    const ext = extents(i);
+    const reach = [i.pos[u] - ext[u], i.pos[u] + ext[u]];
+    const side = Math.sign(i.pos[n] - w.at) || 1;
+    const face = w.at + (side * w.t) / 2;
+    const shared = overlap(reach, span);
+    if (HUNG.has(i.type)) {
+      const flat = Math.round((i.facing ?? 180) / 90) % 2 === (n === 1 ? 0 : 1);
+      // More than a sliver over the edge of what is left.
+      const loose = span === w.span ? i.pos[u] > span[0] && i.pos[u] < span[1] : shared > 0.1;
+      if (flat && Math.abs(i.pos[n] - w.at) < w.t / 2 + 0.35 && loose) down.push(i);
+      continue;
+    }
+    const front = n === 0 ? Math.sin(rad(i.facing ?? 180)) : Math.cos(rad(i.facing ?? 180));
+    // Built into three walls: it goes with any of them, but not with the wall it opens through.
+    if (i.type === 'coffeeNook') { if (Math.abs(i.pos[n] - w.at) < ext[n] + w.t / 2 + 0.5 && shared > 0.5 && front * side > -0.3) down.push(i); continue; }
+    if (i.type === 'fridge' && front * side > 0.7 && shared > ext[u] && Math.abs(side * (i.pos[n] - face) - ext[n]) < 0.5) i.backed = true;
+    if (!FIXED.has(i.type) || shared < 0.3) continue;
+    const gap = side * (i.pos[n] - face) - ext[n];
+    if (gap > 0.5 || gap < -0.6) continue;
+    if (front * side > 0.7) { if (shared > ext[u] * 0.6) down.push(i); }
+    else if (Math.abs(front) < 0.3 && BATHS.has(i.type)) i.openEnds = [...new Set([...(i.openEnds ?? []), -side * across(i, n)])];
+    else if (Math.abs(front) < 0.3 && i.type === 'closetRod') down.push(i);
+  }
+  return down;
+}
+
+/** Removes items together with what stands on them, and returns all of them. */
+export function takeDown(model, items) {
+  const down = new Set(items);
+  for (const i of items) if (!HUNG.has(i.type)) for (const r of riders(model, i)) down.add(r);
+  model.items = model.items.filter((i) => !down.has(i));
+  return [...down];
+}
+
+/** Gives an end of a wall that no longer meets anything a painted face and skirting. */
+export function bareEnd(model, w, f) {
+  const at = w.span[f] + (f ? -0.1 : 0.1);
+  const first = endSide(model, w, f);
+  const finish = [first, -first].map((s) => finishAt(w, s, at)).find((c) => !PLAIN.has(c));
+  Object.assign(w, { cutEnds: [0, 1].map((e) => e === f || !!w.cutEnds?.[e]), runEnd: true, ...(finish && { endFinish: finish }) });
+}
+
 /** Takes a wall out. Returns `{lost: [opening ids], down: [items]}`, or null for a wall that has to stay. */
 export function removeWall(model, id) {
   const group = wallPieces(model, id);
   if (!group.length || fixedReason(group[0])) return null;
   const lost = group.flatMap((w) => w.openings ?? []).map((o) => o.id);
   for (const o of lost) closeOpening(model, o);
-  const before = model.items;
-  const down = new Set();
-  const joints = [];
-  for (const w of group) {
-    const [n, u] = [N(w), U(w)];
-    joints.push(...meeting(model, w).map(([q, f]) => ({ q, f, at: w.at })));
-    for (const i of before) {
-      const ext = extents(i);
-      const reach = [i.pos[u] - ext[u], i.pos[u] + ext[u]];
-      const side = Math.sign(i.pos[n] - w.at) || 1;
-      const face = w.at + (side * w.t) / 2;
-      const shared = overlap(reach, w.span);
-      if (HUNG.has(i.type)) {
-        const flat = Math.round((i.facing ?? 180) / 90) % 2 === (n === 1 ? 0 : 1);
-        if (flat && Math.abs(i.pos[n] - w.at) < w.t / 2 + 0.35 && i.pos[u] > w.span[0] && i.pos[u] < w.span[1]) down.add(i);
-        continue;
-      }
-      const front = n === 0 ? Math.sin(rad(i.facing ?? 180)) : Math.cos(rad(i.facing ?? 180));
-      // Built into three walls: it goes with any of them, but not with the wall it opens through.
-      if (i.type === 'coffeeNook') { if (Math.abs(i.pos[n] - w.at) < ext[n] + w.t / 2 + 0.5 && shared > 0.5 && front * side > -0.3) down.add(i); continue; }
-      if (i.type === 'fridge' && front * side > 0.7 && shared > ext[u] && Math.abs(side * (i.pos[n] - face) - ext[n]) < 0.5) i.backed = true;
-      if (!FIXED.has(i.type) || shared < 0.3) continue;
-      const gap = side * (i.pos[n] - face) - ext[n];
-      if (gap > 0.5 || gap < -0.6) continue;
-      if (front * side > 0.7) { if (shared > ext[u] * 0.6) down.add(i); }
-      else if (Math.abs(front) < 0.3 && BATHS.has(i.type)) i.openEnds = [...new Set([...(i.openEnds ?? []), -side * across(i, n)])];
-      else if (Math.abs(front) < 0.3 && i.type === 'closetRod') down.add(i);
-    }
-  }
-  for (const i of [...down]) if (!HUNG.has(i.type)) for (const r of riders(model, i)) down.add(r);
-  model.items = before.filter((i) => !down.has(i));
+  const joints = group.flatMap((w) => meeting(model, w).map(([q, f]) => ({ q, f, at: w.at })));
+  const down = takeDown(model, group.flatMap((w) => fittings(model, w, w.span)));
   model.walls = model.walls.filter((w) => !group.includes(w));
 
   const rests = ({ q, f }) => atEnd(model, q, f).length > 0;
@@ -82,11 +101,9 @@ export function removeWall(model, id) {
     // Two walls in one line that met here from both sides become one run.
     const mate = free.find((k) => k.q !== j.q && k.f !== j.f && Math.abs(k.q.at - j.q.at) < 0.3);
     if (mate && j.q.t === mate.q.t && j.q.at === mate.q.at) { j.q.span = j.f ? [j.q.span[0], j.at] : [j.at, j.q.span[1]]; continue; }
-    const end = j.q.span[j.f] + (j.f ? -0.1 : 0.1);
-    const finish = [-1, 1].map((s) => finishAt(j.q, s, end)).find((f) => !PLAIN.has(f));
-    Object.assign(j.q, { cutEnds: [0, 1].map((e) => e === j.f || !!j.q.cutEnds?.[e]), runEnd: true, ...(finish && { endFinish: finish }) });
+    bareEnd(model, j.q, j.f);
   }
-  return { lost, down: [...down] };
+  return { lost, down };
 }
 
 /** Where a new opening could go in a wall: free stretches, each `{wall, lo, hi, whyLo, whyHi}`. */

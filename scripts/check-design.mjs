@@ -4,7 +4,7 @@
  *   npm run check-design -- --ids [my.cabin.json]              everything a design can refer to, with limits
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { applyDesign, emptyDesign, readDesign, wallReach } from '../src/design.js';
+import { applyDesign, emptyDesign, endReach, readDesign, wallReach } from '../src/design.js';
 import { encodeDesign } from '../src/share.js';
 import { ceilingOptions } from '../src/viewer/options.js';
 import { CATALOG, itemRules } from '../src/viewer/catalog.js';
@@ -44,13 +44,18 @@ if (ids) {
   console.log('Lengths in feet. `move` is measured from where the part is with these options but no edits; + is north or east.\n\nOPTIONS');
   for (const d of defs) console.log(`  ${d.id.padEnd(26)} ${d.name}${d.choice ? `  [one of: ${d.choice}]` : ''}${d.needs?.length ? `  [needs: ${[].concat(d.needs).join(', ')}]` : ''}`);
   const parts = listParts(model);
-  console.log('\nWALLS (allowed move; where it runs, for `at` of a new window or door). Walls marked fixed cannot be moved or removed');
+  console.log('\nWALLS (allowed `move`; allowed `start`, for the west or south end, and `end`, for the east or north end; where it runs, for `at` of a new window or door). Walls marked fixed cannot be moved, resized or removed');
   for (const p of parts.walls) {
     const run = wallPieces(model, p.id);
     const along = `${run[0].axis} ${ft(Math.min(...run.map((w) => w.span[0])))} to ${ft(Math.max(...run.map((w) => w.span[1])))}`.padEnd(20);
-    if (p.fixed) { console.log(`  ${p.id.padEnd(16)} fixed            ${along} ${p.name}`); continue; }
+    if (p.fixed) { console.log(`  ${p.id.padEnd(16)} ${'fixed'.padEnd(54)} ${along} ${p.name}`); continue; }
     const { lo, hi } = wallReach(base, defs, design, p.id);
-    console.log(`  ${p.id.padEnd(16)} ${`${ft(lo.at)} to ${ft(hi.at)}`.padEnd(16)} ${along} ${p.name}`);
+    const [start, end] = [0, 1].map((e) => {
+      const l = endReach(base, defs, design, p.id, e);
+      const [a, b] = [l.s * l.inner - l.from, l.s * l.outer - l.from].sort((x, y) => x - y);
+      return `${e ? 'end' : 'start'} ${ft(a)} to ${ft(b)}`.padEnd(e ? 19 : 21);
+    });
+    console.log(`  ${p.id.padEnd(16)} ${`${ft(lo.at)} to ${ft(hi.at)}`.padEnd(14)}${start}${end}${along} ${p.name}`);
   }
   console.log('\nOPENINGS (as it stands; the span it can use along the wall)');
   for (const p of parts.openings) {

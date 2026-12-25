@@ -1,0 +1,16 @@
+{
+  "format": "cabin-design",
+  "version": 4,
+  "name": "Open entry",
+  "notes": "Written by hand as an example of a shorter wall.\nThe western extension with open rafters. The front of the coat closet is gone, and the wall between the new bath and the hall now ends at the bath, so the entry opens straight into the hall.",
+  "options": ["extension", "extension-windows", "ceiling-x_bed-open", "ceiling-x_hall-open", "ceiling-x_bath-open", "ceiling-x_closet-open", "ceiling-hall-open"],
+  "edits": {
+    "walls": {
+      "x_coat_e": { "removed": true },
+      "x_bath_n": { "end": -2.63 }
+    },
+    "openings": {
+      "new_entry_window": { "wall": "x_entry_s", "type": "cottage", "at": -6.6, "width": 1.5, "sill": 0.6, "head": 6.6 }
+    }
+  }
+}

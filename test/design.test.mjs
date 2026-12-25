@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { applyDesign, contentKey, emptyDesign, readDesign, toFile, wallReach } from '../src/design.js';
+import { applyDesign, contentKey, emptyDesign, endReach, readDesign, toFile, wallReach } from '../src/design.js';
 import { decodeDesign, designInAddress, encodeDesign, shareLink } from '../src/share.js';
 import { DesignStore } from '../src/store.js';
 import { ceilingOptions } from '../src/viewer/options.js';
@@ -343,4 +343,54 @@ test('removals and new openings are version 3, checked, and survive a link', asy
   const later = file({ openings: { new_1: { wall: 'liv_s', type: 'porthole', at: 5 } } });
   assert.ok(later.design && later.warnings.length === 1);
   assert.match(applyDesign(base, defs, later.design).report[0].text, /porthole/);
+});
+
+test('an inside wall is made shorter and longer from either end, within what its openings and neighbours allow', () => {
+  const run = (walls, id, more = {}) => { const got = build({ edits: { walls, ...more } }); return { ...got, span: wall(got.model, id).span }; };
+  const was = wall(base, 'liv_s').span;
+  near(run({ liv_s: { end: -4 } }, 'liv_s').span[1], was[1] - 4);
+  // Too far: it stops, says so, and never cuts an opening, old or new.
+  const nook = run({ nook_w: { start: 60 } }, 'nook_w');
+  near(nook.span[1] - nook.span[0], 1);
+  assert.ok(nook.report.some((r) => r.id === 'nook_w' && r.part === 'end' && /south end/.test(r.text)));
+  const added = run({ liv_s: { end: -60 } }, 'liv_s', { openings: { new_1: { wall: 'liv_s', type: 'panel', at: 12 } } });
+  const o = findOpening(added.model, 'new_1').opening;
+  assert.ok(o.span[1] <= added.span[1] && added.report.some((r) => /opening added/.test(r.text)));
+  // Longer: into the next wall, not through it.
+  const longer = run({ linen_n: { end: 60 } }, 'linen_n');
+  assert.ok(longer.span[1] > wall(base, 'linen_n').span[1] + 1);
+  const next = longer.model.walls.filter((w) => w.axis === 'y' && Math.abs(w.at - w.t / 2 - longer.span[1]) < 0.15);
+  assert.ok(next.length, 'reaches the next wall');
+  // Outside walls stay.
+  assert.deepEqual(run({ ext_n: { end: -4 } }, 'ext_n').span, wall(base, 'ext_n').span);
+  // Every reported limit is one the design really reaches.
+  for (const { id, fixed } of listParts(base).walls) if (!fixed) for (const e of [0, 1]) {
+    const l = endReach(base, defs, design(), id, e);
+    assert.ok(l.inner <= l.s * l.from + 0.01 && l.outer >= l.s * l.from - 0.01 && l.whyInner && l.whyOuter, id);
+    for (const v of [l.inner, l.outer]) near(wall(build({ edits: { walls: { [id]: { [e ? 'end' : 'start']: l.s * v - l.from } } } }).model, l.wall).span[e], l.s * v);
+  }
+});
+
+test('a wall can be moved and shortened at once, and what hung on the part taken off is noted', () => {
+  const { model } = build({ edits: { walls: { nook_w: { move: -0.2, end: -1 } } } });
+  near(wall(model, 'nook_w').at, wall(base, 'nook_w').at - 0.2);
+  near(wall(model, 'nook_w').span[1], wall(base, 'nook_w').span[1] - 1);
+  const less = build({ edits: { walls: { liv_s: { end: -60 } } } });
+  const gone = base.items.filter((i) => !less.model.items.some((q) => q.id === i.id));
+  assert.ok(gone.length && less.report.some((r) => r.level === 'note' && /shorter or longer/.test(r.text)));
+});
+
+test('wall lengths are version 4, survive a link, and the sample opens the entry to the hall', async () => {
+  const raw = read('designs/open-entry.cabin.json');
+  const { design: d, warnings } = readDesign(raw, base, defs);
+  assert.deepEqual(warnings, []);
+  assert.equal(toFile(d, base).version, 4);
+  assert.equal(contentKey(readDesign(await decodeDesign(await encodeDesign(d, base)), base, defs).design), contentKey(d));
+  assert.equal(readDesign({ ...raw, version: 3 }, base, defs).design, null);
+  assert.equal(readDesign({ ...raw, edits: { walls: { liv_s: { removed: true, end: 1 } } } }, base, defs).design, null);
+  assert.equal(readDesign({ ...raw, edits: { walls: { liv_s: { end: 'x' } } } }, base, defs).design, null);
+  const { model, report } = applyDesign(base, defs, d);
+  assert.deepEqual(report.filter((r) => r.level !== 'note'), []);
+  const [bath, coat] = [wall(model, 'x_bath_n'), wall(model, 'x_coat_w')];
+  near(bath.span[1], coat.at + coat.t / 2);
 });

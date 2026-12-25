@@ -1,5 +1,5 @@
 /** Toolbar, panels, labels and accessibility glue. All text from model data is inserted with textContent. */
-import { roomAt } from './viewer/model.js';
+import { placeName } from './viewer/model.js';
 import { mountRemodel } from './remodel.js';
 import { mountDesigns, countOf } from './designs.js';
 import { mountEdit } from './edit.js';
@@ -226,7 +226,7 @@ export function mountUI(viewer, store) {
       ['Walk', 'W A S D or arrows to move, Q / E or ← → to turn, drag to look, Shift to run. On touch, use the on-screen stick and drag to look.'],
       ['Roof', 'L lifts or lowers the roof so you can inspect every room from above.'],
       ['Before and after', 'With a design open, B or the Today / Design switch flips between the two from the same spot.'],
-      ['Edit', 'Click or tap a wall, door, window or piece of furniture to select it, then drag it. Drag the edges of a window or door to resize it, or type its size. With a wall selected you can add a window or door to it. Delete takes the selected part away; outside walls and the roof stay. Arrow keys move by an inch, Shift + arrows by six, Esc lets go. For furniture, [ and ] or R turn it, and the Add button opens a catalog. Ctrl + Z undoes, Ctrl + Shift + Z redoes.'],
+      ['Edit', 'Click or tap a wall, door, window or piece of furniture to select it, then drag it. Drag the edges of a window or door to resize it, or type its size. Drag the ends of an inside wall to make it longer or shorter, or type its length. With a wall selected you can add a window or door to it. Delete takes the selected part away; outside walls and the roof stay. Arrow keys move by an inch, Shift + arrows by six, Esc lets go. For furniture, [ and ] or R turn it, and the Add button opens a catalog. Ctrl + Z undoes, Ctrl + Shift + Z redoes.'],
       ['Designs', 'The title in the corner opens your saved designs, and sharing by link or file.'],
       ['Reset', 'R returns to the default three-quarter front view with the roof on.'],
       ['Mode', 'M switches between orbit and walk. H opens this panel, Esc closes panels.']
@@ -315,8 +315,8 @@ export function mountUI(viewer, store) {
       lastRoom = null;
       return;
     }
-    const r = roomAt(viewer.model, viewer.walk.x, viewer.walk.y);
-    const name = r ? `Inside · ${r.name}` : 'Outside';
+    const place = placeName(viewer.model, viewer.walk.x, viewer.walk.y);
+    const name = place ? `Inside · ${place}` : 'Outside';
     if (name !== lastRoom) { lastRoom = name; subtitle.textContent = name; }
   };
 

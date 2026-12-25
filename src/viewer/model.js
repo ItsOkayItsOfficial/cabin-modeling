@@ -83,6 +83,24 @@ export const roomAt = (model, x, y) => model.rooms.find((r) => rectsOf(r).some((
 /** True under a roof, including doorways and closets that belong to no named room. */
 export const indoors = (model, x, y) => !!roomAt(model, x, y) || model.floors.some((f) => f.ceiling && inRect(f.rect, x, y));
 
+/** What to call a spot in the house: its room, or for a corner of floor that belongs to none, the room it opens into. */
+export function placeName(model, x, y) {
+  const r = roomAt(model, x, y);
+  if (r || !indoors(model, x, y)) return r?.name ?? null;
+  const near = model.rooms.flatMap((room) => rectsOf(room).map(([a, b, c, d]) => {
+    const p = [Math.min(Math.max(x, a), c), Math.min(Math.max(y, b), d)];
+    return { room, p, far: Math.hypot(p[0] - x, p[1] - y) };
+  })).filter((n) => n.far < 9).sort((m, n) => m.far - n.far);
+  const blocked = ([px, py]) => model.walls.some((w) => {
+    const [n0, u0, n1, u1] = w.axis === 'x' ? [y, x, py, px] : [x, y, px, py];
+    if ((n0 - w.at) * (n1 - w.at) >= 0) return false;
+    const u = u0 + ((u1 - u0) * (w.at - n0)) / (n1 - n0);
+    return u > w.span[0] && u < w.span[1] && !w.openings?.some((o) => o.type === 'opening' && u > o.span[0] && u < o.span[1]);
+  });
+  // Looked for a little past the edge of the room, where a wall between them would stand.
+  return near.find(({ p, far }) => !blocked(p.map((v, i) => v + ((v - [x, y][i]) / (far || 1)) * 0.5)))?.room.name ?? 'Closet';
+}
+
 function standingHeight(model, ground) {
   const { deck } = model.site;
   const steps = model.items.filter((i) => i.type === 'landing' || i.type === 'brickStep');

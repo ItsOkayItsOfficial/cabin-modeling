@@ -6,9 +6,10 @@ import { formatFt } from './length.js';
 import { applyItems, covers, itemNotes } from './items.js';
 import { addOpening, closeOpening, countNames, coveredWindows, removeWall } from './openwalls.js';
 import { styleOf } from './openings.js';
+import { endLimits, endName, endPiece, plannedOpenings, setEnd, settleEnd } from './wallends.js';
 
 export const PLAIN = new Set(['siding', 'garageDrywall', 'studs']);
-const JOIN = 0.35; // how far apart two wall ends can be and still count as joined
+export const JOIN = 0.35; // how far apart two wall ends can be and still count as joined
 const EPS = 0.004;
 const REST = 'the end of the wall it joins';
 export const CLEAR = 1.5; // least clear distance a moved wall leaves to the next wall
@@ -157,7 +158,7 @@ export const findOpening = (model, id) => {
   return null;
 };
 
-const crossing = (w, q) => q.axis !== w.axis;
+export const crossing = (w, q) => q.axis !== w.axis;
 /** Walls that end `e` of `w` runs into. */
 export const atEnd = (model, w, e) => model.walls.filter((q) => crossing(w, q) && Math.abs(q.at - w.span[e]) <= q.t / 2 + JOIN && w.at > q.span[0] - JOIN && w.at < q.span[1] + JOIN);
 /** Walls whose end meets `w`, as [wall, end]. */
@@ -591,7 +592,7 @@ function takeOut(model, edits, missing, report) {
 }
 
 /**
- * Applies `{walls: {id: {move} | {removed}}, openings: {id: {move, width, sill, head} | {removed} | {wall, type, at, …}}, items: {id: …}}` to a merged model, in place. Edits can
+ * Applies `{walls: {id: {move, start, end} | {removed}}, openings: {id: {move, width, sill, head} | {removed} | {wall, type, at, …}}, items: {id: …}}` to a merged model, in place. Edits can
  * make room for each other, so they advance in rounds until nothing moves. Returns what could not be done in full.
  */
 export function applyEdits(model, edits = {}, missing = () => 'It is not part of this design at the moment.') {
@@ -599,14 +600,35 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
   const views = new Map(model.rooms.map((r) => [r.id, r.spawn ? viewAhead(model, r.spawn.pos, r.spawn.facing) : 0]));
   const names = new Map(model.items.map((i) => [i.id, i]));
   const taken = new Set();
+  const stood = new Map(model.walls.map((w) => [w.id, [...w.span]]));
   const { inGone, withWall } = takeOut(model, edits, missing, report);
   for (const i of withWall) taken.add(i.id);
   const changes = Object.entries(edits.openings ?? {}).filter(([, e]) => !e.removed);
-  const walls = Object.entries(edits.walls ?? {}).filter(([, e]) => !e.removed).map(([id, e]) => ({ id, left: e.move, asked: e.move }));
+  const walls = Object.entries(edits.walls ?? {}).filter(([, e]) => !e.removed).map(([id, e]) => ({ id, left: e.move ?? 0, asked: e.move ?? 0 }));
   const openings = changes.filter(([id, e]) => !e.type && !inGone.has(id)).map(([id, e]) => ({ id, edit: e, want: findOpening(model, id) && wantedOpening(findOpening(model, id).opening, e) }));
   const centres = new Map(model.walls.flatMap((w) => w.openings ?? []).map((o) => [o.id, (o.span[0] + o.span[1]) / 2]));
+  const planned = plannedOpenings(edits, (type) => styleOf(type)?.width);
+  const ends = Object.entries(edits.walls ?? {}).filter(([, c]) => !c.removed).flatMap(([id, c]) => ['start', 'end'].flatMap((key, e) => {
+    const w = c[key] === undefined ? null : endPiece(model, id, e);
+    return w ? [{ id, e, by: c[key], wall: w, to: stood.get(w.id)[e] + c[key] }] : [];
+  }));
+  const withEnd = [];
+  const place = (n) => {
+    const lim = endLimits(model, n.id, n.e, planned);
+    n.why = lim.fixed ?? (lim.s * (n.to - lim.pos) > 0 ? lim.whyOuter : lim.whyInner);
+    n.fixed = lim.fixed;
+    if (lim.fixed || Math.abs(n.to - n.wall.span[n.e]) < EPS) return false;
+    const to = settleEnd(lim, n.to);
+    if (Math.abs(to - n.wall.span[n.e]) < EPS) return false;
+    const down = setEnd(model, n.wall, n.e, to);
+    for (const i of down) taken.add(i.id);
+    withEnd.push(...down);
+    return true;
+  };
   for (let round = 0; round < 12; round++) {
     let moved = false;
+    // What is cut off no longer holds a moving wall back. What is added is measured once the walls have moved.
+    for (const n of ends) if ((n.e ? 1 : -1) * n.by < 0 && place(n)) moved = true;
     for (const w of walls) {
       if (Math.abs(w.left) < EPS) continue;
       const lim = wallLimits(model, w.id);
@@ -620,6 +642,7 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
       w.left -= step;
       moved = true;
     }
+    for (const n of ends) if (place(n)) moved = true;
     for (const o of openings) {
       const hit = findOpening(model, o.id);
       if (!hit || !o.want) continue;
@@ -640,6 +663,15 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
     else if (Math.abs(w.left) >= EPS * 3) {
       report.push({ kind: 'wall', id: w.id, level: 'partial', got: w.asked - w.left, why: w.why, text: `Moved ${formatFt(Math.abs(w.asked - w.left))} of ${formatFt(Math.abs(w.asked))}. It is stopped by ${w.why || 'the next wall'}.` });
     }
+  }
+  for (const n of ends) {
+    const at = n.wall.span[n.e];
+    if (n.fixed) { if (!report.some((r) => r.id === n.id && r.level === 'held')) report.push({ kind: 'wall', id: n.id, part: 'end', level: 'held', text: n.fixed }); continue; }
+    if (Math.abs(at - n.to) < 0.03) continue;
+    const got = at - stood.get(n.wall.id)[n.e];
+    const lim = endLimits(model, n.id, n.e, planned);
+    const settled = lim.gaps.some(([a, b]) => lim.s * n.to > a && lim.s * n.to < b) && Math.abs(at - n.to) < 1.6;
+    report.push({ kind: 'wall', id: n.id, part: 'end', level: 'partial', text: `Its ${endName(n.wall, n.e)} end is ${formatFt(Math.abs(at - n.to))} from the place asked for${Math.abs(got) < 0.02 ? ', where it was' : ''}. ${settled ? 'It either meets the wall there or leaves a clear gap' : `It is stopped by ${n.why || 'the next wall'}`}.` });
   }
   for (const o of openings) {
     const hit = findOpening(model, o.id);
@@ -677,7 +709,9 @@ export function applyEdits(model, edits = {}, missing = () => 'It is not part of
   restand(model, views, items.changed);
   const went = withWall.filter((i) => taken.has(i.id));
   if (went.length) report.push({ kind: 'note', id: 'withwall', level: 'note', text: `Taken out with the wall: ${countNames(went)}.` });
-  const hung = taken.size - went.length;
+  const off = withEnd.filter((i) => taken.has(i.id));
+  if (off.length) report.push({ kind: 'note', id: 'withend', level: 'note', text: `Taken down because a wall was made shorter or longer: ${countNames(off)}.` });
+  const hung = taken.size - went.length - off.length;
   if (hung) report.push({ kind: 'note', id: 'pictures', level: 'note', text: `${hung} ${hung > 1 ? 'things' : 'thing'} on the wall taken down to make way for an opening.` });
   for (const text of coveredWindows(model)) report.push({ kind: 'note', id: 'items', level: 'note', text });
   if (walls.length || changes.length) for (const text of clashes(model, names, new Set(items.changed))) report.push({ kind: 'note', id: 'items', level: 'note', text });

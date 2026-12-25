@@ -2,15 +2,17 @@
 import { applyVariants } from './viewer/model.js';
 import { resolveOptions } from './viewer/options.js';
 import { applyEdits, baseId } from './viewer/edits.js';
+import { endLimits, plannedOpenings } from './viewer/wallends.js';
 import { catalogEntry } from './viewer/catalog.js';
 import { endOf, facesOf, styleOf } from './viewer/openings.js';
 
 export const FORMAT = 'cabin-design';
 /**
- * Version 2 added `edits.items`; version 3 added removing walls and openings, and adding openings. A design is written in
- * the oldest version that can hold it, so older copies of the app can open it.
+ * Version 2 added `edits.items`; version 3 added removing walls and openings, and adding openings;
+ * version 4 added making walls longer and shorter. A design is written in the oldest version that can hold it, so older
+ * copies of the app can open it.
  */
-export const VERSION = 3;
+export const VERSION = 4;
 export const NAME_MAX = 80;
 const NOTES_MAX = 2000;
 export const TEXT_MAX = 1024 * 1024;
@@ -22,7 +24,7 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const round = (v) => Math.round(v * 1e4) / 1e4;
 
 const FIELDS = {
-  walls: { move: [-60, 60] },
+  walls: { move: [-60, 60], start: [-60, 60], end: [-60, 60] },
   added: { at: [-60, 120], width: [0.5, 20], sill: [0, 8], head: [1, 10] },
   openings: { move: [-60, 60], width: [0.5, 20], sill: [0, 8], head: [1, 10] }
 };
@@ -60,7 +62,8 @@ export const sameHouse = (a, b) => contentKey({ ...a, edits: { ...a.edits, items
 export function toFile(d, base) {
   const items = Object.keys(d.edits.items).length > 0;
   const rebuilt = [...Object.values(d.edits.walls), ...Object.values(d.edits.openings)].some((e) => e.removed || e.type);
-  const out = { format: FORMAT, version: rebuilt ? 3 : items ? 2 : 1, name: d.name };
+  const resized = Object.values(d.edits.walls).some((e) => e.start !== undefined || e.end !== undefined);
+  const out = { format: FORMAT, version: resized ? 4 : rebuilt ? 3 : items ? 2 : 1, name: d.name };
   if (d.notes) out.notes = d.notes;
   out.baseline = { id: base.id, rev: baselineRev(base) };
   out.options = [...d.options];
@@ -140,6 +143,7 @@ export function readDesign(source, base, defs) {
         const added = kind === 'openings' && change.type !== undefined;
         const fields = added ? FIELDS.added : FIELDS[kind];
         if ((added || change.removed !== undefined) && raw.version < 3) { errors.push(`${where}${added ? 'adding an opening' : '“removed”'} needs "version": 3.`); continue; }
+        if (kind === 'walls' && (change.start !== undefined || change.end !== undefined) && raw.version < 4) { errors.push(`${where}“start” and “end” need "version": 4.`); continue; }
         extra(change, [...Object.keys(fields), ...(added ? ['wall', 'type', 'look', 'hinge', 'swing'] : ['removed'])], where);
         const clean = {};
         if (added) readAdded(id, change, clean, { where, parts, errors, warnings, base, defs });
@@ -294,10 +298,19 @@ export function applyDesign(base, defs, design) {
 /** How far a wall can go in this design, in all: `[south or west, north or east]` from its place before editing, and what stops it. */
 export function wallReach(base, defs, design, id) {
   const go = (move) => {
-    const { report } = applyDesign(base, defs, { ...design, edits: { ...design.edits, walls: { ...design.edits.walls, [id]: { move } } } });
-    const r = report.find((e) => e.kind === 'wall' && e.id === id);
+    const { report } = applyDesign(base, defs, { ...design, edits: { ...design.edits, walls: { ...design.edits.walls, [id]: { ...design.edits.walls[id], move } } } });
+    const r = report.find((e) => e.kind === 'wall' && e.id === id && !e.part);
     if (!r) return { at: move, why: '' };
     return r.level === 'held' ? { at: 0, why: r.text } : { at: r.got, why: r.why };
   };
   return { lo: go(-60), hi: go(60) };
+}
+
+/** Where an end of a wall (0 west or south, 1 east or north) can go in this design, as `endLimits`, with `from`: where it stands before editing. */
+export function endReach(base, defs, design, id, e) {
+  const { [e ? 'end' : 'start']: _, ...rest } = design.edits.walls[id] ?? {};
+  const openings = Object.fromEntries(Object.entries(design.edits.openings).filter(([, o]) => !o.type));
+  const { model, plain } = applyDesign(base, defs, { ...design, edits: { walls: { ...design.edits.walls, [id]: rest }, openings, items: {} } });
+  const lim = endLimits(model, id, e, plannedOpenings(design.edits, (type) => styleOf(type)?.width));
+  return lim && { ...lim, from: plain.walls.find((w) => w.id === lim.wall).span[e] };
 }

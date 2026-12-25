@@ -275,6 +275,8 @@ button[aria-disabled='true'] { opacity: 0.35; cursor: default; }
 }
 .panel input[aria-invalid] { border-color: #ff9d8a; }
 .panel .len { display: grid; grid-template-columns: 1fr 36px 78px 36px; gap: 2px 4px; align-items: center; padding: 3px 2px; }
+.panel .seg.ends { margin: 4px 0; }
+.panel .seg.ends button { flex: 1; justify-content: center; }
 .panel .len input { text-align: center; }
 .panel .len button { min-height: 36px; padding: 0; justify-content: center; font-size: 18px; border-color: var(--line); }
 .panel .field { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
