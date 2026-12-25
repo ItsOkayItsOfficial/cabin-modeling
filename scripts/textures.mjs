@@ -49,7 +49,6 @@ for (const [name, t] of Object.entries(manifest.textures)) {
   if (src.ao && t.ao) args.push('(', src.ao, '-colorspace', 'sRGB', '-fill', 'white', '-colorize', `${100 - t.ao}%`, ')', '-compose', 'multiply', '-composite');
   // Large blotches would show as a repeating pattern over a big area, so the broad light and dark is divided out.
   if (t.flatten) args.push('(', '+clone', '-virtual-pixel', 'tile', '-resize', '64x64', '-blur', '0x7', '-resize', `${px}x${px}!`, ')', '-compose', 'DivideSrc', '-composite', '-evaluate', 'multiply', '0.6');
-  if (t.contrast) args.push('-brightness-contrast', `0x${t.contrast}`);
   // The gaps between boards are deepened, or they vanish a few steps back.
   if (t.grooves) {
     const [w] = magick(src.color, '-format', '%w %h', 'info:').split(' ').map(Number);

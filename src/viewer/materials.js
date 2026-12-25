@@ -74,7 +74,7 @@ export class Materials {
     const id = f ? `${key}:${JSON.stringify(f)}` : key;
     if (!this.cache.has(id)) {
       const m = f ? this.makeFinish(key, f) : this.make(key);
-      Object.assign(m.userData, { surface: key, kind: f?.kind });
+      m.userData.surface = key;
       if (this.photoOn) this.photo.apply(m, true);
       this.cache.set(id, m);
     }

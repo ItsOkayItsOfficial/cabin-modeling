@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import manifest from './photo-textures.json';
 
 const SETS = manifest.textures;
-const setFor = (surface) => Object.keys(SETS).find((k) => SETS[k].surfaces.some((s) => (s.endsWith('*') ? new RegExp(`^${s.slice(0, -1)}[A-Z]`).test(surface) : s === surface)));
+const setFor = (surface) => Object.keys(SETS).find((k) => SETS[k].surfaces.includes(surface));
 
 /** Average linear colour of one of the drawn textures. */
 const means = new WeakMap();
@@ -35,7 +35,7 @@ async function blobOf(file, signal) {
 }
 
 /**
- * Photo textures for the large surfaces. They are loaded after the app has opened, and replace the drawn textures on
+ * Photo textures for the fireplace brick, siding and snow-free ground. They are loaded after the app has opened, and replace the drawn textures on
  * the existing materials, keeping each surface's real-world scale and average colour.
  */
 export class PhotoTextures {
@@ -81,9 +81,9 @@ export class PhotoTextures {
   }
 
   /** The maps for a material, repeating at their real size, or null when it keeps its drawn texture. */
-  mapsFor({ surface, kind, tile }) {
+  mapsFor({ surface, tile }) {
     const set = this.sets?.[setFor(surface)];
-    if (!set || !tile || (kind && !set.finishes?.includes(kind))) return null;
+    if (!set || !tile) return null;
     const id = tile.join();
     if (!set.scaled.has(id)) {
       const scaled = (t) => {

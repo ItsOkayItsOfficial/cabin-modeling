@@ -174,7 +174,7 @@ export function mountUI(viewer, store) {
 
   const SURFACE_NOTES = {
     light: 'Drawn textures. Quick to load and easy on older devices.',
-    photo: 'Real photographs of similar materials on floors, siding, shingles, fireplace, painted walls and ceilings, and the ground. Colours are matched to the cabin; the exact grain and bricks are not the real ones.',
+    photo: 'Real photographs of similar materials on the fireplace brick, the siding and, without snow, the ground. Everything else is drawn. Colours are matched to the cabin; the exact grain and bricks are not the real ones.',
     loading: 'Loading the photo textures. You can keep moving around.',
     failed: 'The photo textures could not be loaded, so the light look stays. Choose Photo to try again.'
   };
